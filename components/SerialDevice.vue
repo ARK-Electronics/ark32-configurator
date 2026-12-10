@@ -671,30 +671,30 @@ const connectToEsc = async () => {
         buffer.reduce((acc, cur) => acc + cur, 0) === 0 ||
         pageState(buffer) === 'unconfigured';
 
-    if (healthy.some(e => isBlank(e.data.settingsBuffer))) {
+    // Only the blank ESCs are reset: the others hold settings someone chose.
+    const blank = escStore.escData
+        .map((e, i) => (!e.isError && e.data && isBlank(e.data.settingsBuffer) ? i + 1 : 0))
+        .filter(n => n > 0);
+    if (blank.length > 0) {
         toast.add({
             title: 'Error',
             color: 'red',
-            description: 'Found empty settings, flashing default settings now!'
+            description: `Found empty settings on ESC ${blank.join(', ')}, flashing default settings now!`
         });
 
-        savingOrApplyingSelectedEscs.value = escStore.escData
-            .map((e, i) => (!e.isError && e.data ? i + 1 : 0))
-            .filter(n => n > 0);
-
+        savingOrApplyingSelectedEscs.value = blank;
         await applyDefaultConfig();
         return;
     }
 
     // AM32 2.19 shipped with a TIMING_ADVANCE that means something different from
     // what it meant before, so a value carried over from an older EEPROM is wrong.
-    const needsTimingFix = healthy.some((e) => {
-        const version = `${e.data.settings.MAIN_REVISION}.${e.data.settings.SUB_REVISION}`;
-        return version.endsWith('2.19') && (e.data.settings.TIMING_ADVANCE as number) < 10;
-    });
+    const needsTimingFix = healthy.filter(e =>
+        e.data.settings.MAIN_REVISION === 2 && e.data.settings.SUB_REVISION === 19 &&
+        (e.data.settings.TIMING_ADVANCE as number) < 10);
 
-    if (needsTimingFix) {
-        for (const esc of healthy) {
+    if (needsTimingFix.length > 0) {
+        for (const esc of needsTimingFix) {
             esc.data.settings.TIMING_ADVANCE = 16;
             esc.data.settingsDirty = true;
         }

@@ -110,7 +110,9 @@ sitting in its bootloader.
 
 Everything else in the file is applied, byte-preserving: bytes the layout does not
 name, and fields the ESC's layout revision excludes, are left exactly as the ESC had
-them. `ark32 set` writes any field you name explicitly.
+them. `ark32 set` writes any field you name explicitly, if the value is one the
+field takes at that ESC's layout and firmware; otherwise nothing is written to that
+ESC.
 
 ## What `enumerate` flags
 

@@ -22,7 +22,7 @@ import { Reporter } from '../report';
 import { createSimRig, driveVirtualClock } from '../sim';
 import type { CliEnv } from '../env';
 import { commandEnumerate } from './info';
-import { commandDefaults, commandWrite, imagePatch, parseAssignment, validateSettingsImage } from './settings';
+import { commandDefaults, commandSet, commandWrite, imagePatch, parseAssignment, validateSettingsImage, type Assignment } from './settings';
 
 const FIXTURE = new Uint8Array(readFileSync(new URL('../../fixtures/fixture.bin', import.meta.url)));
 
@@ -263,6 +263,49 @@ describe('commandDefaults: what reaches the ESC', () => {
         await h.drive(() => commandDefaults(h.session, [0], h.escCount, true, reporter));
 
         expect(h.esc.eeprom[EepromLayout.BOOT_BYTE.offset]).toBe(0x00);
+    });
+});
+
+describe('commandSet: values the ESC\'s schema does not allow', () => {
+    const assignment = (operand: string): Assignment => {
+        const parsed = parseAssignment(operand);
+        expect(parsed).not.toBeTypeOf('string');
+        return parsed as Assignment;
+    };
+
+    it('refuses an enum value outside its list and writes nothing', async () => {
+        const h = await rig(['--sim', '--escs', '1', 'set', '--esc', '1', 'BRAKE_ON_STOP=127']);
+        const { reporter } = silentReporter(globalsFor(['--sim', 'enumerate']));
+        const before = h.esc.eeprom;
+
+        const outcome = await h.drive(() => commandSet(h.session, [0], h.escCount, [assignment('BRAKE_ON_STOP=127')], true, reporter));
+
+        expect(outcome.exitCode).not.toBe(0);
+        expect(outcome.lines.join('\n')).toMatch(/BRAKE_ON_STOP=127 is not one of 0 \(Off\)/);
+        expect(Array.from(h.esc.eeprom)).toEqual(Array.from(before));
+    });
+
+    it('refuses the whole write when one value is out of range', async () => {
+        const h = await rig(['--sim', '--escs', '1', 'set', '--esc', '1', 'BEEP_VOLUME=3', 'TIMING_ADVANCE=127']);
+        const { reporter } = silentReporter(globalsFor(['--sim', 'enumerate']));
+        const before = h.esc.eeprom;
+
+        const outcome = await h.drive(() => commandSet(h.session, [0], h.escCount, [assignment('BEEP_VOLUME=3'), assignment('TIMING_ADVANCE=127')], true, reporter));
+
+        expect(outcome.exitCode).not.toBe(0);
+        expect(outcome.lines.join('\n')).toMatch(/TIMING_ADVANCE=127 is outside 10-42/);
+        expect(Array.from(h.esc.eeprom)).toEqual(Array.from(before));
+    });
+
+    it('writes in-range values and a limit\'s disabled value', async () => {
+        const h = await rig(['--sim', '--escs', '1', 'set', '--esc', '1', 'TIMING_ADVANCE=20', 'TEMPERATURE_LIMIT=255']);
+        const { reporter } = silentReporter(globalsFor(['--sim', 'enumerate']));
+
+        const outcome = await h.drive(() => commandSet(h.session, [0], h.escCount, [assignment('TIMING_ADVANCE=20'), assignment('TEMPERATURE_LIMIT=255')], true, reporter));
+
+        expect(outcome.exitCode).toBe(0);
+        expect(h.esc.eeprom[EepromLayout.TIMING_ADVANCE.offset]).toBe(20);
+        expect(h.esc.eeprom[EepromLayout.TEMPERATURE_LIMIT.offset]).toBe(255);
     });
 });
 

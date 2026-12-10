@@ -8,7 +8,7 @@
  * with one sharp edge; see {@link imagePatch}.
  */
 
-import { BUNDLED_SCHEMA, contextFromImage, isPreservedOnDefaults, resolveSchema, type EepromSchema, type SchemaContext } from 'am32-core/eeprom/schema';
+import { BUNDLED_SCHEMA, contextFromImage, isPreservedOnDefaults, rawValueProblem, resolveSchema, type EepromSchema, type SchemaContext } from 'am32-core/eeprom/schema';
 import { decodeSettings } from 'am32-core/eeprom/codec';
 import { DEFAULTS_PRESERVED_FIELDS } from 'am32-core/eeprom/defaults';
 import { EEPROM_SIZE, type EscSettings } from 'am32-core/eeprom/layout';
@@ -318,8 +318,14 @@ export async function commandSet (
             const info = await session.readEsc(target);
             const aliases = info.resolvedSchema?.aliases ?? resolveSchema(session.schema, contextFromImage(info.settingsBuffer)).aliases;
             for (const assignment of assignments) {
-                if (!Object.hasOwn(aliases, assignment.key)) {
+                const field = aliases[assignment.key];
+                if (!field) {
                     throw new Error(`${assignment.key} is not present on this ESC's layout/firmware`);
+                }
+                // The raw form takes any byte, so a typo would otherwise be written and verified as given.
+                const problem = typeof assignment.value === 'number' ? rawValueProblem(field, assignment.value) : null;
+                if (problem) {
+                    throw new Error(`${assignment.key}=${assignment.value} is ${problem} on this ESC; nothing was written`);
                 }
             }
             return session.writeSettings(target, patch, { verify });

@@ -42,10 +42,8 @@
 import { bytesEqual } from './bytes';
 import { VirtualClock, createSystemClock, type Clock } from './clock';
 import { decodeSettings, encodeSettings } from './eeprom/codec';
-import {
-    DEFAULT_STARTUP_MELODY,
-    defaultSettings
-} from './eeprom/defaults';
+import { DEFAULT_STARTUP_MELODY } from './eeprom/defaults';
+import { boardDefaultSettings, factoryDefaultsFor } from './eeprom/factory-defaults';
 import { EEPROM_SIZE, EepromLayout, type EscSettings } from './eeprom/layout';
 import { contextFromImage, isPreservedOnDefaults, resolveSchema, validateSchema, type EepromSchema } from './eeprom/schema';
 import { bundledSchemaInfo, type LoadedSchema } from './eeprom/schema-loader';
@@ -68,11 +66,8 @@ import {
     parseFirmwareNameRegion
 } from './firmware-version';
 import {
-    MAX_PACK_CELLS,
-    MIN_PACK_CELLS,
-    applyRampMigration,
     describeRampMigration,
-    needsRampMigration,
+    planRampMigration,
     type RampMigrationReport
 } from './eeprom/ramp-migration';
 import { Mcu, createMcuInfo, type McuInfo } from './mcu';
@@ -168,9 +163,12 @@ export interface WriteSettingsOptions {
 
 export interface ApplyDefaultsOptions extends WriteSettingsOptions {
     /**
-     * The default image to apply. Defaults to AM32's own `default_settings[]`
-     * (see `eeprom/defaults.ts`), which needs no network and is what makes this
-     * usable from the CLI and from a deployment with no firmware catalog.
+     * The default image to apply. Without one, an ARK board gets ARK32's
+     * production defaults for its firmware name and layout
+     * (`eeprom/factory-defaults.ts`) and any other board AM32's own
+     * `default_settings[]` (`eeprom/defaults.ts`). Neither needs a network,
+     * which is what makes this usable from the CLI and from a deployment with no
+     * firmware catalog.
      *
      * A shorter image is fine and is the normal case: the served
      * `/api/eeprom/<board>?version=N` files are the same 48 bytes, and every field
@@ -212,9 +210,10 @@ export interface FlashOptions {
      * with `SessionError('migration')` before anything is written; for any
      * other flash it is ignored.
      *
-     * The app pre-fills it from the FC's `MSP_BATTERY_STATE` when the FC
-     * reports one (Betaflight). ArduPilot answers that request with a fixed
-     * 4S, which `MspSession` discards, so there the pilot has to say.
+     * The app pre-fills it from the FC's `MSP_BATTERY_STATE`, except on
+     * ArduPilot, whose answer is a guess: a fixed 4S before 4.7, which
+     * `MspSession` discards as too short, and round(volts / 3.85) from 4.7 on,
+     * which calls a charged 6S 7S. There the pilot has to say.
      */
     packCells?: number;
 }
@@ -860,35 +859,40 @@ export class Am32Session {
     applyDefaults (target: number, options: ApplyDefaultsOptions = {}): Promise<WriteSettingsResult> {
         return this.exclusive(() => this.writeSettingsImpl(
             target,
-            (base, escRevision) => {
+            (base, escRevision, fileName) => {
                 const context = { ...contextFromImage(base), layout: options.layoutRevision ?? escRevision };
                 const resolved = resolveSchema(this.schema, context);
+                const board = options.image ? null : factoryDefaultsFor(fileName, context.layout);
                 const patch = options.image
                     ? decodeSettings(options.image, context.layout, this.schema, context)
-                    : defaultSettings(this.schema, context);
+                    : boardDefaultSettings(this.schema, context, fileName);
                 for (const [alias, field] of Object.entries(resolved.aliases)) {
                     if (isPreservedOnDefaults(field)) { delete patch[alias]; }
                 }
                 if (resolved.aliases.STARTUP_MELODY) { patch.STARTUP_MELODY ??= [...DEFAULT_STARTUP_MELODY]; }
                 this.emitter.emit('log', {
                     level: 'info',
-                    message: `ESC #${target + 1}: applying ${options.image ? `${options.image.length} bytes of supplied defaults` : 'schema defaults'} as a layout-revision-${context.layout} image`
+                    message: `ESC #${target + 1}: applying ${options.image
+                        ? `${options.image.length} bytes of supplied defaults`
+                        : (board ? `${board.product} factory defaults` : 'schema defaults')} as a layout-revision-${context.layout} image`
                 });
                 return patch;
             },
-            options
+            { ...options, readFirmwareName: !options.image }
         ));
     }
 
     /**
      * `patchFor` is handed the ESC's current image and its layout revision, so a
      * caller that needs either -- `applyDefaults` needs the revision to decode its
-     * default image -- does not have to pay for a second read to get it.
+     * default image -- does not have to pay for a second read to get it. With
+     * `readFirmwareName` it also gets the ESC's firmware name, which picks an ARK
+     * board's factory defaults; other writes skip that read.
      */
     private writeSettingsImpl (
         target: number,
-        patchFor: (base: Uint8Array, layoutRevision: number) => Partial<EscSettings>,
-        options: WriteSettingsOptions
+        patchFor: (base: Uint8Array, layoutRevision: number, fileName: string | null) => Partial<EscSettings>,
+        options: WriteSettingsOptions & { readFirmwareName?: boolean }
     ): Promise<WriteSettingsResult> {
         this.requirePassthrough();
         const verify = options.verify !== false;
@@ -897,10 +901,13 @@ export class Am32Session {
             const { mcu } = await this.selectTarget(target);
             const eepromOffset = mcu.getEepromOffset();
 
+            const fileName = options.readFirmwareName
+                ? parseFirmwareNameRegion(await this.fourWay.readAddress(eepromOffset - FIRMWARE_NAME_BYTES, FIRMWARE_NAME_BYTES)).fileName
+                : null;
             const base = await this.fourWay.readAddress(eepromOffset, EEPROM_SIZE);
             this.logSchema(target, base);
             const layoutRevision = base[EepromLayout.LAYOUT_REVISION.offset] ?? 0;
-            const image = encodeSettings(base, patchFor(base, layoutRevision), layoutRevision, this.schema, contextFromImage(base));
+            const image = encodeSettings(base, patchFor(base, layoutRevision, fileName), layoutRevision, this.schema, contextFromImage(base));
 
             if (bytesEqual(image, base)) {
                 this.emitter.emit('log', {
@@ -1212,26 +1219,7 @@ export class Am32Session {
     ): { page: Uint8Array, report: RampMigrationReport } | null {
         const nameAt = eepromOffset - FIRMWARE_NAME_BYTES;
         const imageLayout = parseEepromLayoutTag(image.subarray(nameAt, nameAt + FIRMWARE_NAME_BYTES));
-        if (!needsRampMigration(settingsImage, imageLayout)) {
-            return null;
-        }
-        if (packCells === undefined) {
-            throw new SessionError(
-                'migration',
-                `this firmware runs the ramp setting exactly (EEPROM layout ${imageLayout}) and the ESC's ` +
-                'ramp was stored for the voltage-scaled ramp of earlier ARK firmware. Migrating it needs ' +
-                'the pack\'s cell count; nothing was written',
-                { target }
-            );
-        }
-        if (!Number.isInteger(packCells) || packCells < MIN_PACK_CELLS || packCells > MAX_PACK_CELLS) {
-            throw new SessionError(
-                'migration',
-                `pack cell count must be a whole number from ${MIN_PACK_CELLS} to ${MAX_PACK_CELLS}, got ${packCells}`,
-                { target }
-            );
-        }
-        return applyRampMigration(settingsImage, packCells);
+        return planRampMigration(settingsImage, imageLayout, packCells, target);
     }
 
     /**

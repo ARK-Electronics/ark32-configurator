@@ -82,9 +82,26 @@ never rewrites the byte, and its first boot stamps layout 4 over the page, so
 - **Cell count.** The flash needs `packCells` (CLI `--cells N`). Without it a
   migrating flash is refused with `SessionError('migration')` (CLI exit 3)
   before anything is written. The app asks in the flash dialog when a selected
-  ESC holds an ARK layout-3 page, pre-filled from `MSP_BATTERY_STATE` on
-  Betaflight. ArduPilot reports a fixed 4S, which the session discards.
+  ESC holds an ARK layout-3 page, pre-filled from `MSP_BATTERY_STATE`.
+  ArduPilot's report is ignored: before 4.7 it is a fixed 4S, and from 4.7 it
+  is round(volts / 3.85), which calls a charged 6S 7S.
+- **Settings files.** A `.bin` saved from layout-3 ARK firmware holds the same
+  scaled ramp. Applying it to a layout-4 ESC (app Apply config, CLI `write`)
+  runs the same migration through `planRampMigration`, so it needs the cell
+  count too, and the app asks for it in the Apply config dialog. Applied to a
+  layout-3 ESC the file goes over unchanged.
 
 Pages written by tools that do not migrate (the upstream AM32 configurator,
 DroneCAN parameter writes) arrive at layout 4 with the stored value unchanged,
 and then run it exactly.
+
+## Reset defaults
+
+Apply defaults (app) and `ark32 defaults` write an ARK board's production
+values, not AM32's generic ones: ARK32's `factory/<product>_eeprom_defaults.json`,
+copied into `packages/am32-core/src/eeprom/factory/` by
+`scripts/sync-factory-defaults.sh <ARK32 checkout> <tag>` and encoded through
+each field's `factory.key`, the way ARK32's factory image is. The file is chosen
+by the ESC's firmware name and layout. The layout-3 4IN1 file comes from v32.0
+(2.0 %/ms, scaled by that firmware) and the layout-4 files from the latest
+release. Other boards, and layouts with no file, keep the schema defaults.

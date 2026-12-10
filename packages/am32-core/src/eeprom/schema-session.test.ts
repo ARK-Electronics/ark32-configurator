@@ -15,7 +15,9 @@ describe('runtime schema in mixed ESC sessions', () => {
         schema.fields.futureGain = { type: 'uint16', offset: 184, size: 2, alias: ['FUTURE_GAIN'], name: 'Future gain', minFirmwareVersion: '32.1', default: { raw: 513 } };
         schema.groups.motor!.fields.push('futureGain');
         validateSchema(schema);
-        const escs = [new SimEsc({ firmwareVersion: [2, 16] }), new SimEsc({ firmwareVersion: [32, 1] })];
+        // An upstream board name, so the reset below writes the schema's defaults
+        // rather than an ARK board's factory values (`factory-defaults.test.ts`).
+        const escs = [new SimEsc({ firmwareVersion: [2, 16] }), new SimEsc({ firmwareVersion: [32, 1], firmwareName: 'GENERIC_F051' })];
         const h = createSimHarness({ profile: 'betaflight', escs });
         const session = new Am32Session({ transport: h.transport, clock: h.clock, schemaInfo: { schema, source: 'fetched', sha256: 'fixture-sha' } });
         const drive = <T>(work: Promise<T>) => driveVirtualClock(h.clock, work);

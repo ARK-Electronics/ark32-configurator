@@ -194,7 +194,7 @@ async function dispatch (args: ParsedArgs, env: CliEnv, reporter: Reporter): Pro
             ));
         case 'write':
             return reporter.finish('write', await commandWrite(
-                rig.session, selector, rig.escCount, settingsImage as Uint8Array, args.verify, reporter
+                rig.session, selector, rig.escCount, settingsImage as Uint8Array, args.verify, reporter, args.packCells
             ));
         case 'defaults':
             return reporter.finish('defaults', await commandDefaults(

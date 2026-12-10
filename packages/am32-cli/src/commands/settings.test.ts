@@ -316,3 +316,68 @@ describe('commandWrite: whose layout revision decodes the file', () => {
         expect(after[EepromLayout.LAYOUT_REVISION.offset]).toBe(2);
     });
 });
+
+describe('commandWrite: a file saved from layout-3 ARK firmware', () => {
+    /** A full page as 32.0 saved it: layout 3, ramp 2.0, timing changed so the write has work. */
+    const arkLayout3File = (): Uint8Array => {
+        const file = new Uint8Array(FIXTURE);
+        file[EepromLayout.LAYOUT_REVISION.offset] = 3;
+        file[EepromLayout.MAIN_REVISION.offset] = 32;
+        file[EepromLayout.MAX_RAMP.offset] = 20;
+        return file;
+    };
+
+    const rigWith = async (layoutRevision: number) => {
+        const esc = new SimEsc({ layoutRevision, firmwareVersion: [32, 3] });
+        const globals = globalsFor(['--sim', '--escs', '1', 'write', '--esc', '1', '-i', 'fixture.bin']);
+        const sim = createSimHarness({ profile: 'betaflight', escs: [esc] });
+        await sim.transport.open({ baudRate: 115200 });
+        const session = new Am32Session({ transport: sim.transport, clock: sim.clock });
+        const drive = <T>(work: () => Promise<T>): Promise<T> => driveVirtualClock(sim.clock, work());
+        await drive(() => session.connect());
+        const escCount = await drive(() => session.enterPassthrough());
+        return { esc, session, escCount, drive, reporter: silentReporter(globals).reporter };
+    };
+
+    it('converts the ramp to what it flew on a layout-4 ESC', async () => {
+        const h = await rigWith(4);
+
+        const outcome = await h.drive(() => commandWrite(h.session, [0], h.escCount, arkLayout3File(), true, h.reporter, 6));
+
+        expect(outcome.exitCode).toBe(0);
+        expect(h.esc.eeprom[EepromLayout.MAX_RAMP.offset]).toBe(10);
+        expect(h.esc.eeprom[EepromLayout.LAYOUT_REVISION.offset]).toBe(4);
+        expect(outcome.lines.join('\n')).toContain('ramp 2.0 -> 1.0 %/ms');
+    });
+
+    it('reports no conversion on an ESC the converted file leaves unchanged', async () => {
+        const h = await rigWith(4);
+        await h.drive(() => commandWrite(h.session, [0], h.escCount, arkLayout3File(), true, h.reporter, 6));
+
+        const again = await h.drive(() => commandWrite(h.session, [0], h.escCount, arkLayout3File(), true, h.reporter, 6));
+
+        expect(again.exitCode).toBe(0);
+        expect(again.lines.join('\n')).toContain('unchanged');
+        expect(again.lines.join('\n')).not.toContain('ramp 2.0 -> 1.0');
+        expect(again.data).toMatchObject({ escs: [{ changed: false, rampMigration: { from: 20, to: 10 } }] });
+    });
+
+    it('refuses without --cells and writes nothing', async () => {
+        const h = await rigWith(4);
+        const before = h.esc.eeprom;
+
+        const outcome = await h.drive(() => commandWrite(h.session, [0], h.escCount, arkLayout3File(), true, h.reporter));
+
+        expect(outcome.exitCode).not.toBe(0);
+        expect(Array.from(h.esc.eeprom)).toEqual(Array.from(before));
+    });
+
+    it('copies the ramp unchanged to a layout-3 ESC, which scales it as before', async () => {
+        const h = await rigWith(3);
+
+        const outcome = await h.drive(() => commandWrite(h.session, [0], h.escCount, arkLayout3File(), true, h.reporter));
+
+        expect(outcome.exitCode).toBe(0);
+        expect(h.esc.eeprom[EepromLayout.MAX_RAMP.offset]).toBe(20);
+    });
+});

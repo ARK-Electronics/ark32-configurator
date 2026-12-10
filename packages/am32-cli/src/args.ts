@@ -95,9 +95,9 @@ export interface ParsedArgs {
     verify: boolean
     allowMcuMismatch: boolean
     /**
-     * `--cells N`, the pack's series cell count. Only a flash that migrates an
-     * ARK layout-3 ramp for layout-4 firmware needs it; that flash refuses to
-     * start without it. Null when not given.
+     * `--cells N`, the pack's series cell count. Only a flash or a settings
+     * write that migrates an ARK layout-3 ramp for layout-4 firmware needs it,
+     * and refuses to start without it. Null when not given.
      */
     packCells: number | null
     /** Whatever positional arguments followed the command. */
@@ -148,7 +148,7 @@ const COMMAND_FLAGS: Record<CommandName, readonly string[]> = {
     info: [],
     enumerate: [],
     read: ['--esc', '--out'],
-    write: ['--esc', '--in', '--no-verify'],
+    write: ['--esc', '--in', '--no-verify', '--cells'],
     get: ['--esc'],
     set: ['--esc', '--no-verify'],
     defaults: ['--esc', '--no-verify'],
@@ -248,9 +248,10 @@ Command flags
                          the asset matching its own firmware name
       --no-verify        skip read-back verification (write, set, defaults, flash)
       --allow-mcu-mismatch  flash a hex whose firmware name is not this board's
-      --cells N          the pack's cell count (flash). Needed when the hex runs the
-                         exact ramp (EEPROM layout 4) and the ESC holds a ramp from
-                         earlier ARK firmware, which scaled it by pack voltage
+      --cells N          the pack's cell count (flash, write). Needed when the ESC
+                         or the hex runs the exact ramp (EEPROM layout 4) and the
+                         ESC or the settings file holds a ramp from earlier ARK
+                         firmware, which scaled it by pack voltage
 
 Releases come from github.com/ARK-Electronics/ARK32; override with
 GITHUB_FIRMWARE_OWNER / GITHUB_FIRMWARE_REPO, and set GITHUB_TOKEN (or GH_TOKEN)

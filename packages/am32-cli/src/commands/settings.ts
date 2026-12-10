@@ -12,6 +12,7 @@ import { BUNDLED_SCHEMA, contextFromImage, isPreservedOnDefaults, resolveSchema,
 import { decodeSettings } from 'am32-core/eeprom/codec';
 import { DEFAULTS_PRESERVED_FIELDS } from 'am32-core/eeprom/defaults';
 import { EEPROM_SIZE, type EscSettings } from 'am32-core/eeprom/layout';
+import { describeRampMigration, planRampMigration, type RampMigrationReport } from 'am32-core/eeprom/ramp-migration';
 import type { Am32Session, WriteSettingsResult } from 'am32-core/session';
 import type { McuInfo } from 'am32-core/mcu';
 import type { EscSelector } from '../args';
@@ -255,12 +256,19 @@ export async function commandGet (
 function writeOutcome (
     outcomes: TargetOutcome<WriteSettingsResult>[],
     reporter: Reporter,
-    what: string
+    what: string,
+    migrations?: ReadonlyMap<number, RampMigrationReport>
 ): CommandOutcome {
-    const escs = outcomes.map((outcome): OutcomeSummary & { changed: boolean, verified: boolean } => {
+    const escs = outcomes.map((outcome): OutcomeSummary & {
+        changed: boolean
+        verified: boolean
+        rampMigration?: RampMigrationReport | null
+    } => {
         const result = outcome.value;
+        // Only `write` can migrate, so only its JSON carries the field.
+        const rampMigration = migrations ? { rampMigration: (outcome.ok && migrations.get(outcome.target)) || null } : {};
         if (!outcome.ok || !result) {
-            return { ...summariseOutcome(outcome), changed: false, verified: false };
+            return { ...summariseOutcome(outcome), changed: false, verified: false, ...rampMigration };
         }
         if (!result.changed) {
             // Worth saying out loud: `encodeSettings` silently skips a field the
@@ -271,12 +279,13 @@ function writeOutcome (
                 'or the field does not exist at this ESC\'s layout revision'
             );
         }
-        return { ...summariseOutcome(outcome), changed: result.changed, verified: result.verified };
+        return { ...summariseOutcome(outcome), changed: result.changed, verified: result.verified, ...rampMigration };
     });
 
     const lines = escs.map(esc => (esc.ok
         ? `ESC #${esc.esc}  ${esc.changed ? what : 'unchanged'}` +
-          `${esc.changed ? (esc.verified ? ' and verified' : ' (NOT verified)') : ''}`
+          `${esc.changed ? (esc.verified ? ' and verified' : ' (NOT verified)') : ''}` +
+          (esc.rampMigration && esc.changed ? `\n          ${describeRampMigration(esc.rampMigration)}` : '')
         : `ESC #${esc.esc}  FAILED ${esc.error ?? ''}`));
 
     return { data: { escs }, lines, exitCode: exitCodeForTargets(outcomes) };
@@ -319,15 +328,23 @@ export async function commandSet (
     return writeOutcome(outcomes, reporter, 'written');
 }
 
-/** `ark32 write --esc all -i FILE`. */
+/**
+ * `ark32 write --esc all -i FILE`.
+ *
+ * A file saved from layout-3 ARK firmware holds the voltage-scaled ramp, which
+ * a layout-4 ESC would run exactly and faster than it flew. Such a file gets
+ * the flash's ramp migration, so it needs `--cells` the same way.
+ */
 export async function commandWrite (
     session: Am32Session,
     selector: EscSelector,
     escCount: number,
     image: Uint8Array,
     verify: boolean,
-    reporter: Reporter
+    reporter: Reporter,
+    packCells: number | null = null
 ): Promise<CommandOutcome> {
+    const migrations = new Map<number, RampMigrationReport>();
     const outcomes = await forEachTarget(selector, escCount, async (target) => {
         // The ESC's own layout revision decides how the file decodes. Taking it from
         // the ESC rather than from a flag or a constant is block 6's finding: the app
@@ -344,9 +361,15 @@ export async function commandWrite (
         // `settings.test.ts`.
         const info: McuInfo = await session.readEsc(target);
         const layoutRevision = (info.settings.LAYOUT_REVISION as number | undefined) ?? 0;
-        return session.writeSettings(target, imagePatch(image, layoutRevision, session.schema, contextFromImage(info.settingsBuffer)), { verify });
+        const migration = planRampMigration(image, layoutRevision, packCells ?? undefined, target);
+        const file = migration?.page ?? image;
+        const result = await session.writeSettings(target, imagePatch(file, layoutRevision, session.schema, contextFromImage(info.settingsBuffer)), { verify });
+        if (migration) {
+            migrations.set(target, migration.report);
+        }
+        return result;
     });
-    return writeOutcome(outcomes, reporter, 'applied');
+    return writeOutcome(outcomes, reporter, 'applied', migrations);
 }
 
 /** `ark32 defaults --esc all`. */
@@ -357,8 +380,8 @@ export async function commandDefaults (
     verify: boolean,
     reporter: Reporter
 ): Promise<CommandOutcome> {
-    // No image and no network: `applyDefaults` uses AM32's own `default_settings[]`,
-    // embedded in the core by block 6 for exactly this caller.
+    // No image and no network: `applyDefaults` uses an ARK board's factory values,
+    // or AM32's own `default_settings[]` for any other board, both bundled in the core.
     const outcomes = await forEachTarget(
         selector,
         escCount,

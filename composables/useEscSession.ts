@@ -25,6 +25,7 @@
  */
 
 import { decode } from 'am32-core/eeprom/codec';
+import { describeRampMigration, planRampMigration, type RampMigrationReport } from 'am32-core/eeprom/ramp-migration';
 import { portableSettingsPatch, schemaForEsc } from '~/utils/schema-settings';
 import { refreshUiSchema } from '~/utils/load-ui-schema';
 import {
@@ -393,21 +394,55 @@ export const useEscSession = () => {
      * ID. `writeSettings` leaves a field the patch omits exactly as the ESC had it,
      * so dropping it here is the whole fix, and `downloadEscConfig` still saves all
      * 192 bytes so nothing is lost from the file.
+     *
+     * A file saved from layout-3 ARK firmware gets the flash's ramp migration on
+     * a layout-4 ESC, which needs `packCells`. Every patch is built before any is
+     * staged, so a file that cannot be migrated leaves every ESC as it was.
      */
-    const applySettings = async (settings: EscSettings | Uint8Array, escNumbers: number[]): Promise<boolean> => {
-        for (const n of escNumbers) {
-            const entry = escStore.escData[n - 1];
-            if (entry?.data) {
-                const resolved = schemaForEsc(entry.data);
-                const patch = settings instanceof Uint8Array
-                    ? decode(settings, requireSession().schema, resolved.context)
-                    : settings;
+    const applySettings = async (
+        settings: EscSettings | Uint8Array,
+        escNumbers: number[],
+        options: { packCells?: number } = {}
+    ): Promise<boolean> => {
+        const stages: (() => void)[] = [];
+        let migration: RampMigrationReport | undefined;
+        try {
+            for (const n of escNumbers) {
+                const data = escStore.escData[n - 1]?.data;
+                if (!data) {
+                    continue;
+                }
+                const resolved = schemaForEsc(data);
+                let patch = settings as EscSettings;
+                if (settings instanceof Uint8Array) {
+                    const migrated = planRampMigration(settings, data.settings.LAYOUT_REVISION as number, options.packCells, n - 1);
+                    migration ??= migrated?.report;
+                    patch = decode(migrated?.page ?? settings, requireSession().schema, resolved.context);
+                }
                 const portable = portableSettingsPatch(patch, resolved);
-                entry.data.settings = { ...entry.data.settings, ...portable };
-                entry.data.settingsDirty = true;
+                stages.push(() => {
+                    data.settings = { ...data.settings, ...portable };
+                    data.settingsDirty = true;
+                });
             }
+        } catch (error) {
+            surface('Could not apply the config', error);
+            return false;
         }
-        return await saveDirtySettings();
+        stages.forEach(stage => stage());
+
+        const saved = await saveDirtySettings();
+        if (saved && migration) {
+            // Own id: Nuxt UI drops a toast added in the same millisecond as another.
+            toast.add({
+                id: `ramp-migration-${Date.now()}`,
+                title: 'Ramp setting converted',
+                color: 'blue',
+                timeout: 0,
+                description: describeRampMigration(migration)
+            });
+        }
+        return saved;
     };
 
     /**

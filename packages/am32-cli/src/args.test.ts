@@ -59,7 +59,7 @@ describe('parseArgs: releases and flash --release', () => {
     });
 });
 
-describe('parseArgs: flash --cells', () => {
+describe('parseArgs: --cells', () => {
     it('is null unless given', () => {
         expect(ok(['-p', 'x', 'flash', '--esc', 'all', '--hex', 'a.hex']).packCells).toBeNull();
     });
@@ -74,8 +74,9 @@ describe('parseArgs: flash --cells', () => {
         expect(why(['-p', 'x', 'flash', '--esc', 'all', '--hex', 'a.hex', '--cells', '6S'])).toContain('whole number');
     });
 
-    it('belongs to flash only', () => {
-        expect(why(['-p', 'x', 'write', '--esc', 'all', '--in', 'a.bin', '--cells', '6'])).toContain('write does not take --cells');
+    it('belongs to flash and write', () => {
+        expect(ok(['-p', 'x', 'write', '--esc', 'all', '--in', 'a.bin', '--cells', '6']).packCells).toBe(6);
+        expect(why(['-p', 'x', 'set', '--esc', 'all', 'MOTOR_POLES=14', '--cells', '6'])).toContain('set does not take --cells');
     });
 });
 

@@ -341,7 +341,26 @@
           </template>
           <div>
             <div class="flex flex-col gap-2">
-              <UInput ref="applyConfigFile" type="file" color="primary" variant="outline" placeholder=".bin" />
+              <UInput
+                ref="applyConfigFile"
+                type="file"
+                color="primary"
+                variant="outline"
+                placeholder=".bin"
+                @change="selectApplyConfigFile($event)"
+              />
+              <UFormGroup
+                v-if="applyNeedsPackCells"
+                label="Battery cells"
+                help="This file holds a ramp setting from earlier ARK firmware, which scaled it by pack voltage. These ESCs run the ramp exactly, so it is converted to the rate it actually flew on this pack."
+              >
+                <USelect
+                  v-model.number="packCells"
+                  :options="packCellOptions"
+                  placeholder="Pack size this ESC flies on"
+                  :disabled="escStore.isBusy"
+                />
+              </UFormGroup>
               <div class="text-center">
                 Select ESC(s) to apply:
               </div>
@@ -362,7 +381,12 @@
           </div>
           <template #footer>
             <div class="text-right">
-              <UButton label="Apply" :disabled="savingOrApplyingSelectedEscs.length === 0 || escStore.isBusy || applyConfigFile?.input.files.length === 0" @click="applyConfig" />
+              <UButton
+                label="Apply"
+                :disabled="savingOrApplyingSelectedEscs.length === 0 || escStore.isBusy || !applyConfigImage ||
+                  (applyNeedsPackCells && packCells === undefined)"
+                @click="applyConfig"
+              />
             </div>
           </template>
         </UCard>
@@ -377,7 +401,8 @@ import {
     MIN_PACK_CELLS,
     SCALED_RAMP_FIRMWARE_MAJORS,
     SCALED_RAMP_LAYOUT,
-    describeRampMigration
+    describeRampMigration,
+    needsRampMigration
 } from 'am32-core/eeprom/ramp-migration';
 import { findFirmwareAsset } from 'am32-core/releases';
 import db from '~/src/db';
@@ -407,6 +432,7 @@ const applyConfigModalOpen = ref(false);
 const fileInput = ref<File | null>(null);
 const currentTab = ref(0);
 const applyConfigFile = ref();
+const applyConfigImage = ref<Uint8Array | null>(null);
 
 const selectedRelease = ref('');
 const selectedAsset = ref('');
@@ -422,7 +448,9 @@ const isFlashingActive = computed(() => escStore.activeTarget > -1);
  * Asked whenever a selected ESC holds a page earlier ARK firmware wrote, because
  * the hex has not been downloaded yet when the dialog opens. The session migrates
  * only if the hex declares layout 4, and ignores the value for any other flash.
- * Pre-filled from the FC's battery report when it gives one (Betaflight).
+ * Apply config asks too, when its file holds such a page and a selected ESC runs
+ * layout 4. Pre-filled from the FC's battery report, except ArduPilot's, which is
+ * a guess from pack voltage that calls a charged 6S 7S, so there the pilot picks.
  */
 const packCells = ref<number | undefined>(undefined);
 const packCellOptions = Array.from(
@@ -434,10 +462,22 @@ const flashNeedsPackCells = computed(() => savingOrApplyingSelectedEscs.value.so
     return settings?.LAYOUT_REVISION === SCALED_RAMP_LAYOUT &&
         SCALED_RAMP_FIRMWARE_MAJORS.includes(settings?.MAIN_REVISION as number);
 }));
-watch(flashModalOpen, (open) => {
-    const cells = serialStore.fc?.battery?.cells ?? 0;
+const applyNeedsPackCells = computed(() => {
+    const image = applyConfigImage.value;
+    return !!image && savingOrApplyingSelectedEscs.value.some(n =>
+        needsRampMigration(image, escStore.escData[n - 1]?.data?.settings?.LAYOUT_REVISION as number ?? null));
+});
+const prefillPackCells = (open: boolean) => {
+    const cells = serialStore.fc?.variant === 'ardupilot' ? 0 : (serialStore.fc?.battery?.cells ?? 0);
     if (open && packCells.value === undefined && cells >= MIN_PACK_CELLS && cells <= MAX_PACK_CELLS) {
         packCells.value = cells;
+    }
+};
+watch(flashModalOpen, prefillPackCells);
+watch(applyConfigModalOpen, (open) => {
+    prefillPackCells(open);
+    if (!open) {
+        applyConfigImage.value = null;
     }
 });
 /**
@@ -816,21 +856,24 @@ const applyDefaultConfig = async () => {
         return;
     }
 
-    let eepromVersion = first.settings.LAYOUT_REVISION as number;
-    if (eepromVersion > 3) {
-        eepromVersion = 2;
-    }
+    // The catalog holds layout 2 and 3 images, and the session decodes the image
+    // at the ESC's own layout. A layout-3 image on a layout-4 ESC would carry a
+    // voltage-scaled ramp into firmware that runs it exactly, so anything past
+    // layout 3 takes the built-in defaults, which resolve at the ESC's layout.
+    const layout = first.settings.LAYOUT_REVISION as number;
 
     // `escStore.isBusy` only covers the session call, so without this the button
     // stays live for the whole fetch and a second click costs a wasted round trip
     // and a "Busy" toast. Block 5's review found the same shape one step along this
     // path, in the flash modal's release download.
-    let image: Uint8Array | null;
-    fetchingDefaults.value = true;
-    try {
-        image = await fetchDefaultSettingsImage(first.meta.am32.fileName, eepromVersion);
-    } finally {
-        fetchingDefaults.value = false;
+    let image: Uint8Array | null = null;
+    if (layout <= 3) {
+        fetchingDefaults.value = true;
+        try {
+            image = await fetchDefaultSettingsImage(first.meta.am32.fileName, layout);
+        } finally {
+            fetchingDefaults.value = false;
+        }
     }
 
     if (!image) {
@@ -867,14 +910,23 @@ const downloadEscConfig = () => {
     }
 };
 
+const selectApplyConfigFile = async (files: FileList | Event) => {
+    const list = files instanceof Event ? (files.target as HTMLInputElement | null)?.files : files;
+    const file = list?.[0];
+    applyConfigImage.value = file ? new Uint8Array(await file.arrayBuffer()) : null;
+};
+
 const applyConfig = async () => {
-    const files: FileList | undefined = applyConfigFile.value?.input?.files;
-    if (!files || files.length !== 1) {
+    if (!applyConfigImage.value) {
         return;
     }
 
-    const buffer = new Uint8Array(await files[0].arrayBuffer());
-    await escSession.applySettings(buffer, savingOrApplyingSelectedEscs.value);
+    const applied = await escSession.applySettings(applyConfigImage.value, savingOrApplyingSelectedEscs.value, {
+        ...(packCells.value === undefined ? {} : { packCells: packCells.value })
+    });
+    if (!applied) {
+        return;
+    }
 
     applyConfigFile.value.input.value = '';
     applyConfigModalOpen.value = false;

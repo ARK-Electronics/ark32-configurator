@@ -11,8 +11,9 @@
  *
  * The firmware never rewrites the byte. Its first boot stamps layout 4 over the
  * page, after which a layout-3 page can no longer be recognised, so the
- * migration happens here, in `Am32Session.flash`, which reads the page before
- * it writes the image.
+ * migration happens in `Am32Session.flash`, which reads the page before it
+ * writes the image. A settings file saved from layout-3 firmware carries the
+ * same scaled number, so applying one to a layout-4 ESC migrates it too.
  *
  * Only ARK pages migrate. Upstream AM32 never scaled its ramp, and its own
  * layout 4 (2.21: `brake_on_zero_throttle` and `demag_comp` at bytes 13-14,
@@ -20,6 +21,7 @@
  * page already means what ARK32 layout 4 means.
  */
 
+import { SessionError } from '../errors';
 import { EepromLayout } from './layout';
 
 /** The layout that scaled the ramp. */
@@ -123,13 +125,15 @@ export function migrateScaledRamp (raw: number, cells: number): RampMigrationRep
 }
 
 /**
- * True when flashing an image of `imageLayout` over `page` needs the ramp
- * migrated: the page is an ARK layout-3 page, and the image runs layout 4 or
- * later. `imageLayout` is null for an image that does not declare its layout
- * (every image built before ARK32 PR #134), which never migrates.
+ * True when `page` needs its ramp migrated to run under `targetLayout`: the
+ * page is an ARK layout-3 page, and the target runs layout 4 or later. The
+ * target is the firmware image being flashed, or the ESC a saved settings
+ * file is applied to. `targetLayout` is null for an image that does not
+ * declare its layout (every image built before ARK32 PR #134), which never
+ * migrates.
  */
-export function needsRampMigration (page: Uint8Array, imageLayout: number | null): boolean {
-    return imageLayout !== null && imageLayout >= EXACT_RAMP_LAYOUT &&
+export function needsRampMigration (page: Uint8Array, targetLayout: number | null): boolean {
+    return targetLayout !== null && targetLayout >= EXACT_RAMP_LAYOUT &&
         page[EepromLayout.LAYOUT_REVISION.offset] === SCALED_RAMP_LAYOUT &&
         SCALED_RAMP_FIRMWARE_MAJORS.includes(page[EepromLayout.MAIN_REVISION.offset] ?? -1);
 }
@@ -148,6 +152,40 @@ export function applyRampMigration (page: Uint8Array, cells: number): { page: Ui
     out[EepromLayout.MAX_RAMP.offset] = report.to;
     out[EepromLayout.LAYOUT_REVISION.offset] = EXACT_RAMP_LAYOUT;
     return { page: out, report };
+}
+
+/**
+ * `page` migrated for `targetLayout`, or null when it needs no migration.
+ *
+ * The one gate the flash and a settings-file apply both go through, so neither
+ * can write a layout-3 ramp to layout-4 firmware unconverted. A migration
+ * without a usable cell count is refused with `SessionError('migration')`.
+ */
+export function planRampMigration (
+    page: Uint8Array,
+    targetLayout: number | null,
+    cells: number | undefined,
+    target?: number
+): { page: Uint8Array, report: RampMigrationReport } | null {
+    if (!needsRampMigration(page, targetLayout)) {
+        return null;
+    }
+    if (cells === undefined) {
+        throw new SessionError(
+            'migration',
+            `the ramp was stored for the voltage-scaled ramp of earlier ARK firmware, and EEPROM layout ${targetLayout} ` +
+            'runs it exactly. Migrating it needs the pack\'s cell count; nothing was written',
+            { target }
+        );
+    }
+    if (!Number.isInteger(cells) || cells < MIN_PACK_CELLS || cells > MAX_PACK_CELLS) {
+        throw new SessionError(
+            'migration',
+            `pack cell count must be a whole number from ${MIN_PACK_CELLS} to ${MAX_PACK_CELLS}, got ${cells}`,
+            { target }
+        );
+    }
+    return applyRampMigration(page, cells);
 }
 
 /** `2.0` from raw `20`. */

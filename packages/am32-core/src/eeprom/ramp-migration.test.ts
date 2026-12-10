@@ -6,6 +6,7 @@ import {
     describeRampMigration,
     migrateScaledRamp,
     needsRampMigration,
+    planRampMigration,
     scaledRampRates
 } from './ramp-migration';
 
@@ -133,5 +134,27 @@ describe('applyRampMigration', () => {
             .toBe('ramp 16.0 -> 1.0 %/ms (layout 3 ran 1.0/3.0/9.0 %/ms on 6S at full charge; layout 4 runs the setting exactly)');
         expect(describeRampMigration(migrateScaledRamp(20, 6)))
             .toBe('ramp 2.0 -> 1.0 %/ms (layout 3 ran 1.0 %/ms on 6S at full charge; layout 4 runs the setting exactly)');
+    });
+});
+
+describe('planRampMigration', () => {
+    it('migrates an ARK layout-3 page headed for layout 4', () => {
+        expect(planRampMigration(page({ ramp: 20 }), 4, 6)?.report).toMatchObject({ from: 20, to: 10, cells: 6 });
+    });
+
+    it('needs no cell count when there is nothing to migrate', () => {
+        expect(planRampMigration(page(), 3, undefined)).toBeNull();
+        expect(planRampMigration(page({ layout: EXACT_RAMP_LAYOUT }), 4, undefined)).toBeNull();
+    });
+
+    it('refuses without a cell count, naming the target', () => {
+        expect(() => planRampMigration(page(), 4, undefined, 2))
+            .toThrow(expect.objectContaining({ name: 'SessionError', reason: 'migration', target: 2 }));
+    });
+
+    it('refuses a cell count that is not a whole pack, the dropdown string included', () => {
+        expect(() => planRampMigration(page(), 4, '6' as unknown as number))
+            .toThrow(expect.objectContaining({ reason: 'migration' }));
+        expect(() => planRampMigration(page(), 4, 0)).toThrow(expect.objectContaining({ reason: 'migration' }));
     });
 });

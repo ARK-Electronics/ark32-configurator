@@ -82,8 +82,14 @@ never rewrites the byte, and its first boot stamps layout 4 over the page, so
 - **Cell count.** The flash needs `packCells` (CLI `--cells N`). Without it a
   migrating flash is refused with `SessionError('migration')` (CLI exit 3)
   before anything is written. The app asks in the flash dialog when a selected
-  ESC holds an ARK layout-3 page, pre-filled from `MSP_BATTERY_STATE` on
-  Betaflight. ArduPilot reports a fixed 4S, which the session discards.
+  ESC holds an ARK layout-3 page, pre-filled from `MSP_BATTERY_STATE`.
+  ArduPilot's report is ignored: before 4.7 it is a fixed 4S, and from 4.7 it
+  is round(volts / 3.85), which calls a charged 6S 7S.
+- **Settings files.** A `.bin` saved from layout-3 ARK firmware holds the same
+  scaled ramp. Applying it to a layout-4 ESC (app Apply config, CLI `write`)
+  runs the same migration through `planRampMigration`, so it needs the cell
+  count too, and the app asks for it in the Apply config dialog. Applied to a
+  layout-3 ESC the file goes over unchanged.
 
 Pages written by tools that do not migrate (the upstream AM32 configurator,
 DroneCAN parameter writes) arrive at layout 4 with the stored value unchanged,

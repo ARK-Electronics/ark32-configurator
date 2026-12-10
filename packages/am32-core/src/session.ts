@@ -68,11 +68,8 @@ import {
     parseFirmwareNameRegion
 } from './firmware-version';
 import {
-    MAX_PACK_CELLS,
-    MIN_PACK_CELLS,
-    applyRampMigration,
     describeRampMigration,
-    needsRampMigration,
+    planRampMigration,
     type RampMigrationReport
 } from './eeprom/ramp-migration';
 import { Mcu, createMcuInfo, type McuInfo } from './mcu';
@@ -212,9 +209,10 @@ export interface FlashOptions {
      * with `SessionError('migration')` before anything is written; for any
      * other flash it is ignored.
      *
-     * The app pre-fills it from the FC's `MSP_BATTERY_STATE` when the FC
-     * reports one (Betaflight). ArduPilot answers that request with a fixed
-     * 4S, which `MspSession` discards, so there the pilot has to say.
+     * The app pre-fills it from the FC's `MSP_BATTERY_STATE`, except on
+     * ArduPilot, whose answer is a guess: a fixed 4S before 4.7, which
+     * `MspSession` discards as too short, and round(volts / 3.85) from 4.7 on,
+     * which calls a charged 6S 7S. There the pilot has to say.
      */
     packCells?: number;
 }
@@ -1212,26 +1210,7 @@ export class Am32Session {
     ): { page: Uint8Array, report: RampMigrationReport } | null {
         const nameAt = eepromOffset - FIRMWARE_NAME_BYTES;
         const imageLayout = parseEepromLayoutTag(image.subarray(nameAt, nameAt + FIRMWARE_NAME_BYTES));
-        if (!needsRampMigration(settingsImage, imageLayout)) {
-            return null;
-        }
-        if (packCells === undefined) {
-            throw new SessionError(
-                'migration',
-                `this firmware runs the ramp setting exactly (EEPROM layout ${imageLayout}) and the ESC's ` +
-                'ramp was stored for the voltage-scaled ramp of earlier ARK firmware. Migrating it needs ' +
-                'the pack\'s cell count; nothing was written',
-                { target }
-            );
-        }
-        if (!Number.isInteger(packCells) || packCells < MIN_PACK_CELLS || packCells > MAX_PACK_CELLS) {
-            throw new SessionError(
-                'migration',
-                `pack cell count must be a whole number from ${MIN_PACK_CELLS} to ${MAX_PACK_CELLS}, got ${packCells}`,
-                { target }
-            );
-        }
-        return applyRampMigration(settingsImage, packCells);
+        return planRampMigration(settingsImage, imageLayout, packCells, target);
     }
 
     /**

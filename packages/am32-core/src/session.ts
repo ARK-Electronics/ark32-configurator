@@ -42,6 +42,7 @@
 import { bytesEqual } from './bytes';
 import { VirtualClock, createSystemClock, type Clock } from './clock';
 import { decodeSettings, encodeSettings } from './eeprom/codec';
+import { BOOT_BYTE_CONFIGURED, pageState } from './eeprom/page-state';
 import { DEFAULT_STARTUP_MELODY } from './eeprom/defaults';
 import { boardDefaultSettings, factoryDefaultsFor } from './eeprom/factory-defaults';
 import { EEPROM_SIZE, EepromLayout, type EscSettings } from './eeprom/layout';
@@ -854,7 +855,8 @@ export class Am32Session {
      * {@link DEFAULTS_PRESERVED_FIELDS}. The app used to write all of them: the
      * layout revision is the one that mattered, because setting an older ESC's
      * revision to 3 makes the firmware's own migration skip
-     * (`AM32/Src/settings.c:23-36`).
+     * (`AM32/Src/settings.c:23-36`). The boot byte has one exception: an erased
+     * page's 0xFF becomes 1, since the reset is what configures it.
      */
     applyDefaults (target: number, options: ApplyDefaultsOptions = {}): Promise<WriteSettingsResult> {
         return this.exclusive(() => this.writeSettingsImpl(
@@ -878,7 +880,7 @@ export class Am32Session {
                 });
                 return patch;
             },
-            { ...options, readFirmwareName: !options.image }
+            { ...options, readFirmwareName: !options.image, configureErasedPage: true }
         ));
     }
 
@@ -892,7 +894,7 @@ export class Am32Session {
     private writeSettingsImpl (
         target: number,
         patchFor: (base: Uint8Array, layoutRevision: number, fileName: string | null) => Partial<EscSettings>,
-        options: WriteSettingsOptions & { readFirmwareName?: boolean }
+        options: WriteSettingsOptions & { readFirmwareName?: boolean, configureErasedPage?: boolean }
     ): Promise<WriteSettingsResult> {
         this.requirePassthrough();
         const verify = options.verify !== false;
@@ -908,6 +910,11 @@ export class Am32Session {
             this.logSchema(target, base);
             const layoutRevision = base[EepromLayout.LAYOUT_REVISION.offset] ?? 0;
             const image = encodeSettings(base, patchFor(base, layoutRevision, fileName), layoutRevision, this.schema, contextFromImage(base));
+            // A reset configures the page, so an erased one must stop reading as unconfigured
+            // (see `eeprom/page-state`), or the app's blank-page reset would run on every read.
+            if (options.configureErasedPage && pageState(image) === 'unconfigured') {
+                image[EepromLayout.BOOT_BYTE.offset] = BOOT_BYTE_CONFIGURED;
+            }
 
             if (bytesEqual(image, base)) {
                 this.emitter.emit('log', {

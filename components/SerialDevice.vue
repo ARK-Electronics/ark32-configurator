@@ -405,6 +405,7 @@ import {
     needsRampMigration
 } from 'am32-core/eeprom/ramp-migration';
 import { factoryDefaultsFor } from 'am32-core/eeprom/factory-defaults';
+import { pageState } from 'am32-core/eeprom/page-state';
 import { findFirmwareAsset } from 'am32-core/releases';
 import db from '~/src/db';
 import { NO_DEVICE } from '~/stores/serial';
@@ -661,11 +662,14 @@ const connectToEsc = async () => {
 
     const healthy = escStore.escData.filter(e => !e.isError && e.data);
 
-    // A fresh or half-flashed ESC: an EEPROM page that is all 0xFF or all zero.
+    // A fresh or half-flashed ESC: an EEPROM page that is all 0xFF or all zero. An
+    // erased page stops being all 0xFF once the firmware's first boot stamps its
+    // version, but its boot byte stays erased (`am32-core/eeprom/page-state`).
     const isBlank = (buffer: Uint8Array) =>
         buffer.length === 0 ||
         buffer.every(b => b === 0xFF) ||
-        buffer.reduce((acc, cur) => acc + cur, 0) === 0;
+        buffer.reduce((acc, cur) => acc + cur, 0) === 0 ||
+        pageState(buffer) === 'unconfigured';
 
     if (healthy.some(e => isBlank(e.data.settingsBuffer))) {
         toast.add({

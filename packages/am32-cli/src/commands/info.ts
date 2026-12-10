@@ -9,6 +9,7 @@
  */
 
 import { formatEscFirmwareVersion } from 'am32-core/firmware-version';
+import { describePageState, pageState } from 'am32-core/eeprom/page-state';
 import type { Am32Session, FcInfo } from 'am32-core/session';
 import { EXIT_OK, exitCodeForTargets } from '../exit';
 import type { CommandOutcome } from '../report';
@@ -85,6 +86,7 @@ export function commandEnumerate (
             : null,
         bootloaderVersion: result.ok ? result.info?.bootloader.version ?? null : null,
         layoutRevision: result.ok ? result.info?.settings.LAYOUT_REVISION ?? null : null,
+        pageState: result.ok && result.info ? pageState(result.info.settingsBuffer) : null,
         error: result.ok ? null : result.error ?? null,
         /**
          * Always null, unlike every other per-channel command's `escs[]`.
@@ -98,11 +100,18 @@ export function commandEnumerate (
         reason: null
     }));
 
-    const lines = escs.map(esc => (esc.ok
-        ? `ESC #${esc.esc}  ok     ${esc.firmwareName ?? 'unnamed'} ` +
+    // An unfinished flash reads back the old version from the name block the flash had not reached yet,
+    // so the version alone would call it healthy.
+    const lines = escs.map((esc) => {
+        if (!esc.ok) {
+            return `ESC #${esc.esc}  FAILED ${esc.error ?? ''}`;
+        }
+        const attention = esc.pageState ? describePageState(esc.pageState) : null;
+        return `ESC #${esc.esc}  ok     ${esc.firmwareName ?? 'unnamed'} ` +
           `v${esc.firmwareVersion}  bootloader ${String(esc.bootloaderVersion)}  ` +
-          `layout ${String(esc.layoutRevision)}`
-        : `ESC #${esc.esc}  FAILED ${esc.error ?? ''}`));
+          `layout ${String(esc.layoutRevision)}` +
+          (attention ? `\n          ${attention}` : '');
+    });
 
     return {
         data: { ...fcData(fc, escCount), escs },

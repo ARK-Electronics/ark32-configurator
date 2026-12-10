@@ -112,6 +112,16 @@ Everything else in the file is applied, byte-preserving: bytes the layout does n
 name, and fields the ESC's layout revision excludes, are left exactly as the ESC had
 them. `ark32 set` writes any field you name explicitly.
 
+## What `enumerate` flags
+
+An ESC that answers but needs attention gets a second line, and `pageState` in the
+JSON:
+
+| `pageState` | Boot byte | Fix |
+|---|---|---|
+| `unfinished-flash` | 0 (any value but 1 or 0xFF) | `flash` again: the bootloader won't start the firmware |
+| `unconfigured` | 0xFF | `defaults`: the page was erased and the firmware runs on leftover bytes |
+
 ## Licence
 
 MIT.

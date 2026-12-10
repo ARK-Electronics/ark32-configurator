@@ -4,9 +4,12 @@ import {
     EXACT_RAMP_LAYOUT,
     applyRampMigration,
     describeRampMigration,
+    migrateRampBuildRamp,
     migrateScaledRamp,
     needsRampMigration,
+    planRampBuildMigration,
     planRampMigration,
+    rampBuildRates,
     scaledRampRates
 } from './ramp-migration';
 
@@ -156,5 +159,36 @@ describe('planRampMigration', () => {
         expect(() => planRampMigration(page(), 4, '6' as unknown as number))
             .toThrow(expect.objectContaining({ reason: 'migration' }));
         expect(() => planRampMigration(page(), 4, 0)).toThrow(expect.objectContaining({ reason: 'migration' }));
+    });
+});
+
+describe('upstream AM32 ARK_4IN1_RAMP build', () => {
+    it('runs a stored ramp at half the 20 kHz rate, capped at 0.5 %/ms once running', () => {
+        expect(rampBuildRates(160)).toEqual({ startup: 10, lowRpm: 5, highRpm: 5 });
+        expect(rampBuildRates(10)).toEqual({ startup: 5, lowRpm: 5, highRpm: 5 });
+        expect(rampBuildRates(5)).toEqual({ startup: 2.5, lowRpm: 2.5, highRpm: 2.5 });
+    });
+
+    it('converts to the slowest rate it ran, in whole tenths, never below 0.1 %/ms', () => {
+        expect(migrateRampBuildRamp(160)).toMatchObject({ source: 'upstream-ramp-build', from: 160, to: 5 });
+        expect(migrateRampBuildRamp(20).to).toBe(5);
+        expect(migrateRampBuildRamp(10).to).toBe(5);
+        expect(migrateRampBuildRamp(5).to).toBe(2);
+        expect(migrateRampBuildRamp(1).to).toBe(1);
+    });
+
+    it('applies only to an ESC on the RAMP build taking an exact-ramp image', () => {
+        const page = new Uint8Array(192);
+        page[EepromLayout.MAX_RAMP.offset] = 160;
+        expect(planRampBuildMigration(page, 4, 'ARK_4IN1_RAMP_F051')?.page[EepromLayout.MAX_RAMP.offset]).toBe(5);
+        expect(planRampBuildMigration(page, null, 'ARK_4IN1_RAMP_F051')).toBeNull();
+        expect(planRampBuildMigration(page, 4, 'ARK_4IN1_F051')).toBeNull();
+        expect(planRampBuildMigration(page, 4, null)).toBeNull();
+    });
+
+    it('says which firmware the old rate came from', () => {
+        expect(describeRampMigration(migrateRampBuildRamp(160))).toBe(
+            'ramp 16.0 -> 0.5 %/ms (upstream\'s ARK_4IN1_RAMP build ran 1.0/0.5/0.5 %/ms; ARK32 runs the setting exactly)');
+        expect(describeRampMigration(migrateRampBuildRamp(5))).toContain('ran 0.25 %/ms');
     });
 });

@@ -1195,6 +1195,46 @@ describe('Am32Session.flash: ramp migration for layout-4 firmware', () => {
         expect(info.rampMigration).toBeUndefined();
     });
 
+    it('takes an ESC on upstream\'s RAMP build to ARK32 and converts its ramp', async () => {
+        const h = await inPassthrough({ esc: { firmwareName: 'ARK_4IN1_RAMP_F051', firmwareVersionLabel: '', layoutRevision: 4, firmwareVersion: [2, 22] } });
+        const esc = firstEsc(h);
+        setRamp(esc, 160);
+        const before = esc.eeprom;
+
+        const info = await drive(h.clock, h.session.flash(0, firmwareHex({ name: LAYOUT4 })));
+
+        const after = esc.eeprom;
+        expect(after[EepromLayout.MAX_RAMP.offset]).toBe(5);
+        expect(Array.from(after.keys()).filter(i => after[i] !== before[i])).toEqual([EepromLayout.MAX_RAMP.offset]);
+        expect(info.rampMigration).toMatchObject({ source: 'upstream-ramp-build', from: 160, to: 5 });
+        expect(h.logs.some(line => line.includes('ESC #1: ramp 16.0 -> 0.5 %/ms (upstream\'s ARK_4IN1_RAMP build'))).toBe(true);
+
+        // The flash replaced the firmware name, so a second flash leaves the converted value.
+        const again = await drive(h.clock, h.session.flash(0, firmwareHex({ name: LAYOUT4 })));
+        expect(esc.eeprom[EepromLayout.MAX_RAMP.offset]).toBe(5);
+        expect(again.rampMigration).toBeUndefined();
+    });
+
+    it('converts a RAMP build\'s ramp under allowMcuMismatch too', async () => {
+        const h = await inPassthrough({ esc: { firmwareName: 'ARK_4IN1_RAMP_F051', firmwareVersionLabel: '', layoutRevision: 4, firmwareVersion: [2, 22] } });
+        const esc = firstEsc(h);
+        setRamp(esc, 10);
+
+        await drive(h.clock, h.session.flash(0, firmwareHex({ name: LAYOUT4 }), { allowMcuMismatch: true }));
+
+        expect(esc.eeprom[EepromLayout.MAX_RAMP.offset]).toBe(5);
+    });
+
+    it('still refuses upstream\'s own ARK_4IN1 build on a RAMP-build ESC', async () => {
+        const h = await inPassthrough({ esc: { firmwareName: 'ARK_4IN1_RAMP_F051', firmwareVersionLabel: '', layoutRevision: 4, firmwareVersion: [2, 22] } });
+        const esc = firstEsc(h);
+        const before = esc.eeprom;
+
+        await expect(drive(h.clock, h.session.flash(0, firmwareHex({ name: 'ARK_4IN1_F051' }))))
+            .rejects.toMatchObject({ name: 'SessionError', reason: 'image' });
+        expect(Array.from(esc.eeprom)).toEqual(Array.from(before));
+    });
+
     it('leaves an upstream AM32 page alone: upstream never scaled its ramp', async () => {
         const h = await inPassthrough({ esc: { firmwareVersion: [2, 20] } });
         const esc = firstEsc(h);

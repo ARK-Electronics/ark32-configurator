@@ -380,8 +380,8 @@ export async function commandDefaults (
     verify: boolean,
     reporter: Reporter
 ): Promise<CommandOutcome> {
-    // No image and no network: `applyDefaults` uses AM32's own `default_settings[]`,
-    // embedded in the core by block 6 for exactly this caller.
+    // No image and no network: `applyDefaults` uses an ARK board's factory values,
+    // or AM32's own `default_settings[]` for any other board, both bundled in the core.
     const outcomes = await forEachTarget(
         selector,
         escCount,

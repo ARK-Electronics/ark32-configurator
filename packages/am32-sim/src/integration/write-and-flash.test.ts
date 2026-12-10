@@ -1080,6 +1080,43 @@ describe('fault knob: esc[n].silentWriteFailure -- an accepted write that did no
     });
 });
 
+describe('Am32Session.applyDefaults: an ARK board resets to its factory values', () => {
+    it('writes the 4IN1\'s shipped ramp and inputs on layout 4, not AM32\'s', async () => {
+        const h = await inPassthrough({ esc: { layoutRevision: 4, firmwareVersion: [32, 3] } });
+        const esc = firstEsc(h);
+        esc.poke(esc.eepromOffset + EepromLayout.MAX_RAMP.offset, [80]);
+
+        await drive(h.clock, h.session.applyDefaults(0));
+
+        const after = esc.eeprom;
+        expect(after[EepromLayout.MAX_RAMP.offset]).toBe(10);
+        expect(after[EepromLayout.MOTOR_KV.offset]).toBe(25);
+        expect(after[EepromLayout.SERVO_LOW_THRESHOLD.offset]).toBe(135);
+        expect(after[EepromLayout.LAYOUT_REVISION.offset]).toBe(4);
+        expect(h.logs.some(line => line.includes('ARK_4IN1_F051 factory defaults'))).toBe(true);
+    });
+
+    it('arms the 12S CAN board\'s limits', async () => {
+        const h = await inPassthrough({ esc: { firmwareName: 'ARK_G431_CAN', layoutRevision: 4, firmwareVersion: [32, 3] } });
+        const esc = firstEsc(h);
+
+        await drive(h.clock, h.session.applyDefaults(0));
+
+        expect(esc.eeprom[EepromLayout.MAX_RAMP.offset]).toBe(5);
+        expect(esc.eeprom[EepromLayout.TEMPERATURE_LIMIT.offset]).toBe(105);
+        expect(esc.eeprom[EepromLayout.CURRENT_LIMIT.offset]).toBe(100);
+    });
+
+    it('leaves an upstream board on AM32\'s defaults', async () => {
+        const h = await inPassthrough({ esc: { firmwareName: 'GENERIC_F051', layoutRevision: 4, firmwareVersion: [2, 20] } });
+        const esc = firstEsc(h);
+
+        await drive(h.clock, h.session.applyDefaults(0));
+
+        expect(esc.eeprom[EepromLayout.MAX_RAMP.offset]).toBe(160);
+    });
+});
+
 // ---- ARK32 layout 3 -> 4 ramp migration ---------------------------------------
 
 describe('Am32Session.flash: ramp migration for layout-4 firmware', () => {

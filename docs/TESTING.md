@@ -295,8 +295,11 @@ What block 6 changed, so this checkpoint knows what it is looking at:
   bootloader version, the two firmware-version bytes or the CAN block.** After
   applying defaults, `EscView` must still show the ESC's own firmware version and
   its CAN node ID. The old code wrote the default file's 1.35 over the version.
-- **Apply defaults works with no firmware catalog.** With `MINIO_URL` unset the
-  app falls back to AM32's own built-in defaults and toasts that it did so.
+- **Apply defaults works with no firmware catalog.** An ARK board resets to
+  ARK32's factory values for its firmware name and layout
+  (`eeprom/factory-defaults.ts`): on a 4IN1 at 32.1+, the ramp reads 1.0 %/ms and
+  the input type Auto. Any other board falls back to AM32's own built-in
+  defaults, and the app toasts that it did so.
 
 Rig: an ARK FPV with 4 ESCs and a populated CAN block.
 

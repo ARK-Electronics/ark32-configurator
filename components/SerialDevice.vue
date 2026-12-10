@@ -404,6 +404,7 @@ import {
     describeRampMigration,
     needsRampMigration
 } from 'am32-core/eeprom/ramp-migration';
+import { factoryDefaultsFor } from 'am32-core/eeprom/factory-defaults';
 import { findFirmwareAsset } from 'am32-core/releases';
 import db from '~/src/db';
 import { NO_DEVICE } from '~/stores/serial';
@@ -856,18 +857,21 @@ const applyDefaultConfig = async () => {
         return;
     }
 
-    // The catalog holds layout 2 and 3 images, and the session decodes the image
-    // at the ESC's own layout. A layout-3 image on a layout-4 ESC would carry a
-    // voltage-scaled ramp into firmware that runs it exactly, so anything past
-    // layout 3 takes the built-in defaults, which resolve at the ESC's layout.
+    // An ARK board's factory defaults ship with the app, so the session applies
+    // them without asking the catalog. For other boards, the catalog holds layout
+    // 2 and 3 images and the session decodes the image at the ESC's own layout.
+    // A layout-3 image on a layout-4 ESC would carry a voltage-scaled ramp into
+    // firmware that runs it exactly, so anything past layout 3 takes the
+    // built-in defaults, which resolve at the ESC's layout.
     const layout = first.settings.LAYOUT_REVISION as number;
+    const arkBoard = factoryDefaultsFor(first.meta.am32.fileName, layout) !== null;
 
     // `escStore.isBusy` only covers the session call, so without this the button
     // stays live for the whole fetch and a second click costs a wasted round trip
     // and a "Busy" toast. Block 5's review found the same shape one step along this
     // path, in the flash modal's release download.
     let image: Uint8Array | null = null;
-    if (layout <= 3) {
+    if (layout <= 3 && !arkBoard) {
         fetchingDefaults.value = true;
         try {
             image = await fetchDefaultSettingsImage(first.meta.am32.fileName, layout);
@@ -876,7 +880,7 @@ const applyDefaultConfig = async () => {
         }
     }
 
-    if (!image) {
+    if (!image && !arkBoard) {
         // Visible rather than silent: these are AM32's defaults, not necessarily
         // this board's, and a user whose catalog is misconfigured should know.
         toast.add({

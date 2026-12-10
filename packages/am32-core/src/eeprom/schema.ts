@@ -28,6 +28,8 @@ export interface SchemaField {
     disabledValue?: { raw: number; display?: number | string };
     default?: { raw: number | number[] };
     preserveOnDefaults?: boolean;
+    /** The key this field takes in ARK32's production defaults files (`factory-defaults.ts`). */
+    factory?: { key: string; optional?: boolean };
     onLoad?: 'keep' | 'clamp' | 'disable';
     onLoadFallbackRaw?: number;
     ui?: SchemaUi;

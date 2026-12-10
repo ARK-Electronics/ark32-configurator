@@ -187,7 +187,7 @@
               help="These ESCs hold a ramp setting from earlier ARK firmware, which scaled it by pack voltage. Firmware with the exact ramp converts it to the rate it actually flew on this pack."
             >
               <USelect
-                v-model="packCells"
+                v-model.number="packCells"
                 :options="packCellOptions"
                 placeholder="Pack size this ESC flies on"
                 :disabled="isFlashingActive"

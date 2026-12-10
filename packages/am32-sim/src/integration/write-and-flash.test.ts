@@ -1225,6 +1225,17 @@ describe('Am32Session.flash: ramp migration for layout-4 firmware', () => {
         expect(esc.eeprom[EepromLayout.MAX_RAMP.offset]).toBe(5);
     });
 
+    it('leaves a 2.18 RAMP page alone, whose ramp byte is a name character ARK32 resets', async () => {
+        const h = await inPassthrough({ esc: { firmwareName: 'ARK_4IN1_RAMP_F051', firmwareVersionLabel: '', layoutRevision: 2, firmwareVersion: [2, 18] } });
+        const esc = firstEsc(h);
+        setRamp(esc, 0x41);
+
+        const info = await drive(h.clock, h.session.flash(0, firmwareHex({ name: LAYOUT4 })));
+
+        expect(esc.eeprom[EepromLayout.MAX_RAMP.offset]).toBe(0x41);
+        expect(info.rampMigration).toBeUndefined();
+    });
+
     it('still refuses upstream\'s own ARK_4IN1 build on a RAMP-build ESC', async () => {
         const h = await inPassthrough({ esc: { firmwareName: 'ARK_4IN1_RAMP_F051', firmwareVersionLabel: '', layoutRevision: 4, firmwareVersion: [2, 22] } });
         const esc = firstEsc(h);

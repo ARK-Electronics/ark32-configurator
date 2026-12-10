@@ -179,11 +179,19 @@ describe('upstream AM32 ARK_4IN1_RAMP build', () => {
 
     it('applies only to an ESC on the RAMP build taking an exact-ramp image', () => {
         const page = new Uint8Array(192);
+        page[EepromLayout.LAYOUT_REVISION.offset] = 4;
         page[EepromLayout.MAX_RAMP.offset] = 160;
         expect(planRampBuildMigration(page, 4, 'ARK_4IN1_RAMP_F051')?.page[EepromLayout.MAX_RAMP.offset]).toBe(5);
         expect(planRampBuildMigration(page, null, 'ARK_4IN1_RAMP_F051')).toBeNull();
         expect(planRampBuildMigration(page, 4, 'ARK_4IN1_F051')).toBeNull();
         expect(planRampBuildMigration(page, 4, null)).toBeNull();
+    });
+
+    it('leaves a 2.18 page alone: its bytes 5-12 are the firmware name, which ARK32 resets', () => {
+        const page = new Uint8Array(192);
+        page[EepromLayout.LAYOUT_REVISION.offset] = 2;
+        page[EepromLayout.MAX_RAMP.offset] = 0x41;
+        expect(planRampBuildMigration(page, 4, 'ARK_4IN1_RAMP_F051')).toBeNull();
     });
 
     it('says which firmware the old rate came from', () => {

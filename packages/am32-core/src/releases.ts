@@ -107,5 +107,16 @@ export function findFirmwareAsset<T extends NamedAsset> (
             return null;
         }
     }
+    // An ESC on upstream's RAMP build takes ARK32's build for its board, which converts its ramp.
+    const ark32Target = ARK32_TARGET_FOR_UPSTREAM_BUILD[fileName];
+    if (ark32Target) {
+        const matches = assetsForPrefix(assets, FIRMWARE_ASSET_PREFIX, ark32Target);
+        return matches.length === 1 ? matches[0] as T : null;
+    }
     return null;
 }
+
+/** Upstream AM32 builds ARK32 runs as another target, by firmware name (see `eeprom/ramp-migration`). */
+const ARK32_TARGET_FOR_UPSTREAM_BUILD: Readonly<Record<string, string>> = {
+    ARK_4IN1_RAMP_F051: 'ARK_4IN1_F051'
+};

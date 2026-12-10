@@ -183,8 +183,11 @@ export function migrateRampBuildRamp (raw: number): RampMigrationReport {
  * a second flash sees `ARK_4IN1` and leaves the converted value alone.
  */
 export function planRampBuildMigration (page: Uint8Array, targetLayout: number | null, escFirmwareName: string | null): { page: Uint8Array, report: RampMigrationReport } | null {
+    // Upstream 2.18's page (layout 2) holds its firmware name where 2.19+ keeps the ramp, and
+    // ARK32 resets those bytes on a page below layout 3 anyway.
     if (targetLayout === null || targetLayout < EXACT_RAMP_LAYOUT || escFirmwareName === null ||
-        boardLayoutOf(escFirmwareName) !== UPSTREAM_RAMP_BUILD_LAYOUT) {
+        boardLayoutOf(escFirmwareName) !== UPSTREAM_RAMP_BUILD_LAYOUT ||
+        (page[EepromLayout.LAYOUT_REVISION.offset] ?? 0) < SCALED_RAMP_LAYOUT) {
         return null;
     }
     const report = migrateRampBuildRamp(page[EepromLayout.MAX_RAMP.offset] ?? 0);

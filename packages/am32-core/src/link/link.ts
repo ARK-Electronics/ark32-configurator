@@ -126,7 +126,7 @@ const DEFAULT_RETRY_DELAY_MS = 300;
  * `MspParser` and that applies just as much here.
  */
 const DEFAULT_MAX_RX_BYTES = 4096;
-const RECENT_BYTES = 1024;
+const RECENT_BYTES = 64 * 1024;
 
 const EMPTY = new Uint8Array(0);
 
@@ -151,8 +151,14 @@ export class Link {
 
     /** One continuous RX buffer, never handed to more than one exchange. */
     private rx: Uint8Array = EMPTY;
-    /** The last bytes received, consumed or not, for telling what else is on the line. */
-    private recent: Uint8Array = EMPTY;
+    /**
+     * A ring of the last bytes received, consumed or not, for telling what else is
+     * on the line. Sized for a PX4 USB MAVLink stream (about 23 kB/s, one heartbeat
+     * a second on the bench) to hold more than one heartbeat.
+     */
+    private readonly recent = new Uint8Array(RECENT_BYTES);
+    private recentEnd = 0;
+    private recentFilled = 0;
     private pending: PendingExchange | null = null;
     /** Bytes arrived that no exchange consumed, so the next drain must wait. */
     private dirty = false;
@@ -193,9 +199,23 @@ export class Link {
      * Discard buffered RX and wait for a quiet line. Serialised with exchanges,
      * so it can never pull bytes out from under one in flight.
      */
-    /** Up to the last 1 KiB received, including bytes a drain or the RX cap threw away. */
+    /** Up to the last 64 KiB received, oldest first, including bytes a drain or the RX cap threw away. */
     recentlyReceived (): Uint8Array {
-        return this.recent;
+        const out = new Uint8Array(this.recentFilled);
+        const start = (this.recentEnd - this.recentFilled + RECENT_BYTES) % RECENT_BYTES;
+        const first = Math.min(this.recentFilled, RECENT_BYTES - start);
+        out.set(this.recent.subarray(start, start + first));
+        out.set(this.recent.subarray(0, this.recentFilled - first), first);
+        return out;
+    }
+
+    private remember (chunk: Uint8Array): void {
+        const bytes = chunk.length > RECENT_BYTES ? chunk.subarray(chunk.length - RECENT_BYTES) : chunk;
+        const first = Math.min(bytes.length, RECENT_BYTES - this.recentEnd);
+        this.recent.set(bytes.subarray(0, first), this.recentEnd);
+        this.recent.set(bytes.subarray(first), 0);
+        this.recentEnd = (this.recentEnd + bytes.length) % RECENT_BYTES;
+        this.recentFilled = Math.min(RECENT_BYTES, this.recentFilled + bytes.length);
     }
 
     drain (quietMs?: number, maxMs?: number): Promise<void> {
@@ -376,10 +396,7 @@ export class Link {
 
         this.lastChunkAt = this.clock.now();
         this.append(chunk);
-        const recent = new Uint8Array(this.recent.length + chunk.length);
-        recent.set(this.recent);
-        recent.set(chunk, this.recent.length);
-        this.recent = recent.length > RECENT_BYTES ? recent.slice(recent.length - RECENT_BYTES) : recent;
+        this.remember(chunk);
 
         const exchange = this.pending;
         if (!exchange || exchange.done) {

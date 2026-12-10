@@ -350,6 +350,18 @@ describe('commandWrite: a file saved from layout-3 ARK firmware', () => {
         expect(outcome.lines.join('\n')).toContain('ramp 2.0 -> 1.0 %/ms');
     });
 
+    it('reports no conversion on an ESC the converted file leaves unchanged', async () => {
+        const h = await rigWith(4);
+        await h.drive(() => commandWrite(h.session, [0], h.escCount, arkLayout3File(), true, h.reporter, 6));
+
+        const again = await h.drive(() => commandWrite(h.session, [0], h.escCount, arkLayout3File(), true, h.reporter, 6));
+
+        expect(again.exitCode).toBe(0);
+        expect(again.lines.join('\n')).toContain('unchanged');
+        expect(again.lines.join('\n')).not.toContain('ramp 2.0 -> 1.0');
+        expect(again.data).toMatchObject({ escs: [{ changed: false, rampMigration: { from: 20, to: 10 } }] });
+    });
+
     it('refuses without --cells and writes nothing', async () => {
         const h = await rigWith(4);
         const before = h.esc.eeprom;

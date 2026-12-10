@@ -789,7 +789,10 @@ const startFlash = async (hexString: string) => {
         .map(target => escStore.escData[target]?.data?.rampMigration)
         .find(report => report !== undefined);
     if (migration) {
+        // Nuxt UI ids a toast by the millisecond and drops one whose id exists, so
+        // without its own id this one vanishes behind the success toast above.
         toast.add({
+            id: `ramp-migration-${Date.now()}`,
             title: 'Ramp setting converted',
             color: 'blue',
             timeout: 0,

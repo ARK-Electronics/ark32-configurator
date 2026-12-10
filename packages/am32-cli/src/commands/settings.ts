@@ -285,7 +285,7 @@ function writeOutcome (
     const lines = escs.map(esc => (esc.ok
         ? `ESC #${esc.esc}  ${esc.changed ? what : 'unchanged'}` +
           `${esc.changed ? (esc.verified ? ' and verified' : ' (NOT verified)') : ''}` +
-          (esc.rampMigration ? `\n          ${describeRampMigration(esc.rampMigration)}` : '')
+          (esc.rampMigration && esc.changed ? `\n          ${describeRampMigration(esc.rampMigration)}` : '')
         : `ESC #${esc.esc}  FAILED ${esc.error ?? ''}`));
 
     return { data: { escs }, lines, exitCode: exitCodeForTargets(outcomes) };

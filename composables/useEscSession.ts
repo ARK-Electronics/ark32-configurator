@@ -433,7 +433,9 @@ export const useEscSession = () => {
 
         const saved = await saveDirtySettings();
         if (saved && migration) {
+            // Own id: Nuxt UI drops a toast added in the same millisecond as another.
             toast.add({
+                id: `ramp-migration-${Date.now()}`,
                 title: 'Ramp setting converted',
                 color: 'blue',
                 timeout: 0,

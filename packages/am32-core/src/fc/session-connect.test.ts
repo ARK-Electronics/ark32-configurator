@@ -509,3 +509,38 @@ describe('Am32Session.connect on a port that closes under it', () => {
         });
     });
 });
+
+describe('Am32Session.connect on a port that only talks MAVLink', () => {
+    /** HEARTBEAT from system 1, autopilot `autopilot`, as pymavlink frames it (sequence 7). */
+    const heartbeat = (autopilot: number, crc: [number, number]) => Uint8Array.from([
+        0xFD, 0x09, 0x00, 0x00, 0x07, 0x01, 0x01, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x02, autopilot, 0x51, 0x03, 0x03, ...crc
+    ]);
+    const PX4_HEARTBEAT = heartbeat(12, [0x5D, 0x4A]);
+
+    it('says a PX4 board needs its USB port set up, so the app can offer to do it', async () => {
+        const clock = new VirtualClock();
+        const transport = new ScriptedTransport(clock);
+        transport.respond = () => PX4_HEARTBEAT;
+        const session = new Am32Session({ transport, clock });
+
+        await expect(drive(clock, session.connect())).rejects.toMatchObject({
+            name: 'SessionError',
+            reason: 'fc-detect',
+            px4UsbInMavlink: true,
+            message: expect.stringMatching(/PX4 flight controller is talking MAVLink on USB/) as unknown
+        });
+    });
+
+    it('keeps the general message for silence', async () => {
+        const clock = new VirtualClock();
+        const transport = new ScriptedTransport(clock);
+        const session = new Am32Session({ transport, clock });
+
+        const error = await drive(clock, session.connect()).catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(SessionError);
+        expect((error as SessionError).px4UsbInMavlink).toBeUndefined();
+        expect((error as SessionError).message).toMatch(/no MSP reply/);
+    });
+});

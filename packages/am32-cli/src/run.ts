@@ -125,6 +125,9 @@ export async function run (argv: readonly string[], env: CliEnv): Promise<ExitCo
             // any ESC, so it is exit 2 rather than a partial.
             return reporter.fail(parsed.command, error, EXIT_CONNECT);
         }
+        if (error instanceof SessionError && error.px4UsbInMavlink) {
+            reporter.warn(`ark32 -p ${parsed.globals.port ?? '<port>'} px4-setup does that`);
+        }
         return reporter.fail(parsed.command, error, exitCodeForError(error));
     }
 }
@@ -354,6 +357,15 @@ async function withRig (
 
     try {
         return await drive(async () => {
+            if (args.command === 'px4-setup') {
+                // Not through connect(): this is what a PX4 port that only talks MAVLink needs before it can.
+                await session.setUpPx4Passthrough();
+                return reporter.finish('px4-setup', {
+                    data: { sysUsbAuto: 1, rebooting: true },
+                    lines: ['SYS_USB_AUTO=1 (it stays set); the flight controller is rebooting. Connect again once its port is back.'],
+                    exitCode: EXIT_OK
+                });
+            }
             const fc = await session.connect();
             if (!NEEDS_PASSTHROUGH.has(args.command)) {
                 return work({ session, transport, clock, escCount: 0, fc, drive, description });

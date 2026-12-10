@@ -62,17 +62,23 @@ export class SessionError extends Error {
     readonly ack?: number;
     /** Zero-based ESC channel, when the failure belongs to one. */
     readonly target?: number;
+    /**
+     * An `fc-detect` failure from a PX4 board whose USB port is talking MAVLink,
+     * which {@link Am32Session.setUpPx4Passthrough} fixes.
+     */
+    readonly px4UsbInMavlink?: boolean;
 
     constructor (
         reason: SessionErrorReason,
         message: string,
-        options: { cause?: unknown, ack?: number, target?: number } = {}
+        options: { cause?: unknown, ack?: number, target?: number, px4UsbInMavlink?: boolean } = {}
     ) {
         super(message, { cause: options.cause });
         this.name = 'SessionError';
         this.reason = reason;
         this.ack = options.ack;
         this.target = options.target;
+        this.px4UsbInMavlink = options.px4UsbInMavlink;
     }
 }
 

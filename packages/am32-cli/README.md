@@ -98,6 +98,14 @@ Exit codes:
 | `2` | connect or FC detection failed; nothing is known about the ESCs |
 | `3` | bad arguments; nothing was attempted |
 
+## PX4
+
+PX4 answers the configurator over USB only when `SYS_USB_AUTO` is 1 (auto-detect,
+not PX4's default of 2) and nothing has spoken MAVLink on the port since it was
+plugged in. A connect that finds the port talking MAVLink says so; `ark32 -p PORT
+px4-setup` sets the parameter over MAVLink, which stays set, and reboots the flight
+controller, as PX4's `Tools/esc_4way.py` does. Connect again once the port is back.
+
 ## What `write` does not write
 
 `ark32 write -i FILE` applies a settings image while preserving six fields the file

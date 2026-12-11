@@ -184,7 +184,7 @@
             <UFormGroup
               v-if="flashNeedsPackCells"
               label="Battery cells"
-              help="These ESCs hold a ramp setting from earlier ARK firmware, which scaled it by pack voltage. Firmware with the exact ramp converts it to the rate it actually flew on this pack."
+              :help="'These ESCs hold a ramp setting from earlier ARK firmware, which scaled it by pack voltage. Firmware with the exact ramp converts it to the rate it actually flew on this pack.' + fcPackCellsMismatch"
             >
               <USelect
                 v-model.number="packCells"
@@ -352,7 +352,7 @@
               <UFormGroup
                 v-if="applyNeedsPackCells"
                 label="Battery cells"
-                help="This file holds a ramp setting from earlier ARK firmware, which scaled it by pack voltage. These ESCs run the ramp exactly, so it is converted to the rate it actually flew on this pack."
+                :help="'This file holds a ramp setting from earlier ARK firmware, which scaled it by pack voltage. These ESCs run the ramp exactly, so it is converted to the rate it actually flew on this pack.' + fcPackCellsMismatch"
               >
                 <USelect
                   v-model.number="packCells"
@@ -402,7 +402,8 @@ import {
     SCALED_RAMP_FIRMWARE_MAJORS,
     SCALED_RAMP_LAYOUT,
     describeRampMigration,
-    needsRampMigration
+    needsRampMigration,
+    plausibleFcPackCells
 } from 'am32-core/eeprom/ramp-migration';
 import { factoryDefaultsFor } from 'am32-core/eeprom/factory-defaults';
 import { findFirmwareAsset } from 'am32-core/releases';
@@ -452,6 +453,8 @@ const isFlashingActive = computed(() => escStore.activeTarget > -1);
  * Apply config asks too, when its file holds such a page and a selected ESC runs
  * layout 4. Pre-filled from the FC's battery report, except ArduPilot's, which is
  * a guess from pack voltage that calls a charged 6S 7S, so there the pilot picks.
+ * A count that doesn't fit the voltage the FC reports beside it isn't pre-filled
+ * either, and the dialog says why.
  */
 const packCells = ref<number | undefined>(undefined);
 const packCellOptions = Array.from(
@@ -468,9 +471,18 @@ const applyNeedsPackCells = computed(() => {
     return !!image && savingOrApplyingSelectedEscs.value.some(n =>
         needsRampMigration(image, escStore.escData[n - 1]?.data?.settings?.LAYOUT_REVISION as number ?? null));
 });
+const fcPackReport = computed(() => serialStore.fc?.variant === 'ardupilot' ? null : (serialStore.fc?.battery ?? null));
+const fcPackCellsMismatch = computed(() => {
+    const battery = fcPackReport.value;
+    if (!battery || battery.cells === 0 || plausibleFcPackCells(battery.cells, battery.voltage) !== undefined) {
+        return '';
+    }
+    return ` The flight controller reports ${battery.cells} cell(s) at ${battery.voltage.toFixed(1)} V, which can't both be right, so pick the pack size.`;
+});
 const prefillPackCells = (open: boolean) => {
-    const cells = serialStore.fc?.variant === 'ardupilot' ? 0 : (serialStore.fc?.battery?.cells ?? 0);
-    if (open && packCells.value === undefined && cells >= MIN_PACK_CELLS && cells <= MAX_PACK_CELLS) {
+    const battery = fcPackReport.value;
+    const cells = battery ? plausibleFcPackCells(battery.cells, battery.voltage) : undefined;
+    if (open && packCells.value === undefined && cells !== undefined) {
         packCells.value = cells;
     }
 };

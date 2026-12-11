@@ -7,6 +7,7 @@ import {
     migrateScaledRamp,
     needsRampMigration,
     planRampMigration,
+    plausibleFcPackCells,
     scaledRampRates
 } from './ramp-migration';
 
@@ -156,5 +157,32 @@ describe('planRampMigration', () => {
         expect(() => planRampMigration(page(), 4, '6' as unknown as number))
             .toThrow(expect.objectContaining({ reason: 'migration' }));
         expect(() => planRampMigration(page(), 4, 0)).toThrow(expect.objectContaining({ reason: 'migration' }));
+    });
+});
+
+describe('plausibleFcPackCells', () => {
+    it('takes a count that fits the pack voltage', () => {
+        expect(plausibleFcPackCells(6, 25.1)).toBe(6);
+        expect(plausibleFcPackCells(6, 21)).toBe(6);
+        expect(plausibleFcPackCells(5, 21)).toBe(5);
+        expect(plausibleFcPackCells(4, 16.8)).toBe(4);
+    });
+
+    it('drops a count the voltage rules out', () => {
+        // Betaflight counting a 6S as it powered up
+        expect(plausibleFcPackCells(1, 25.1)).toBeUndefined();
+        // PX4 BAT1_N_CELLS left at 12 on a 6S
+        expect(plausibleFcPackCells(12, 25.2)).toBeUndefined();
+    });
+
+    it('takes the count when the FC is not measuring the pack', () => {
+        expect(plausibleFcPackCells(6, 0)).toBe(6);
+        expect(plausibleFcPackCells(6, Number.NaN)).toBe(6);
+    });
+
+    it('drops counts outside the configurator range', () => {
+        expect(plausibleFcPackCells(0, 25.1)).toBeUndefined();
+        expect(plausibleFcPackCells(17, 70)).toBeUndefined();
+        expect(plausibleFcPackCells(2.5, 9)).toBeUndefined();
     });
 });

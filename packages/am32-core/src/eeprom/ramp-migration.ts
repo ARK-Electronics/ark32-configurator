@@ -43,6 +43,30 @@ export const FULL_CHARGE_CELL_VOLTS = 4.2;
 export const MIN_PACK_CELLS = 1;
 export const MAX_PACK_CELLS = 16;
 
+/**
+ * Per-cell voltages a pack can sit at with the ESCs idle, from a flat Li-ion to
+ * a full LiHV. A count outside them can't be the pack the FC is measuring:
+ * Betaflight counts cells once, when the pack appears, and can catch the
+ * voltage still rising (a 25 V pack counted as 1 cell), and a PX4
+ * `BAT1_N_CELLS` can be left from another vehicle.
+ */
+const MIN_PLAUSIBLE_CELL_VOLTS = 2.8;
+const MAX_PLAUSIBLE_CELL_VOLTS = 4.45;
+/** Below this the FC isn't measuring the pack, so there is nothing to check against. */
+const UNMEASURED_PACK_VOLTS = 1;
+
+/** The FC's cell count if it fits the pack voltage the FC reports, else undefined. */
+export function plausibleFcPackCells (cells: number, volts: number): number | undefined {
+    if (!Number.isInteger(cells) || cells < MIN_PACK_CELLS || cells > MAX_PACK_CELLS) {
+        return undefined;
+    }
+    if (!(volts >= UNMEASURED_PACK_VOLTS)) {
+        return cells;
+    }
+    const cellVolts = volts / cells;
+    return cellVolts >= MIN_PLAUSIBLE_CELL_VOLTS && cellVolts <= MAX_PLAUSIBLE_CELL_VOLTS ? cells : undefined;
+}
+
 /** `GOV_RAMP_VREF_CV`: 14.80 V in the firmware's centivolts. */
 const RAMP_VREF_CENTIVOLTS = 1480;
 /** `RAMP_SPEED_STARTUP` / `_LOW_RPM` / `_HIGH_RPM`: whole counts per tick, both layouts. */

@@ -46,9 +46,9 @@ export const MAX_PACK_CELLS = 16;
 /**
  * Per-cell voltages a pack can sit at with the ESCs idle, from a flat Li-ion to
  * a full LiHV. A count outside them can't be the pack the FC is measuring:
- * Betaflight counts cells once, when the pack appears, and can catch the
- * voltage still rising (a 25 V pack counted as 1 cell), and a PX4
- * `BAT1_N_CELLS` can be left from another vehicle.
+ * Betaflight counts cells once, when the pack appears, and has counted a
+ * 25 V pack as 1 or 2 cells, and a PX4 `BAT1_N_CELLS` can be left from
+ * another vehicle.
  */
 const MIN_PLAUSIBLE_CELL_VOLTS = 2.8;
 const MAX_PLAUSIBLE_CELL_VOLTS = 4.45;

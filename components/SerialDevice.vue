@@ -426,7 +426,9 @@ const escStore = useEscStore();
 const { logError } = useLogStore();
 const escSession = useEscSession();
 
-const usbFCVendorIds = [0x0483, 0x2E3C, 0x2E8A, 0x1209, 0x26AC, 0x27AC, 0x2DAE, 0x3162, 0x35A7];
+// PX4 boards with ESC passthrough (`esc_4way`) enumerate as ARK (0x3185), Auterion's
+// FMU-v6XRT builds (0x3643) and NXP (0x1FC9); ArduPilot and Betaflight use 0x1209 and 0x0483.
+const usbFCVendorIds = [0x0483, 0x2E3C, 0x2E8A, 0x1209, 0x26AC, 0x27AC, 0x2DAE, 0x3162, 0x35A7, 0x3185, 0x3643, 0x1FC9];
 const flashModalOpen = ref(false);
 const applyDefaultConfigModalOpen = ref(false);
 const saveConfigModalOpen = ref(false);

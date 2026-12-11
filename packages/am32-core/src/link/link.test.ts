@@ -531,3 +531,32 @@ describe('Link: all time comes from the injected clock', () => {
         expect(clock.now()).toBe(10 + 4 * (300 + 25 + 10));
     });
 });
+
+describe('Link: what else is on the line', () => {
+    it('keeps the last 64 KiB received, oldest first, across the ring\'s wrap', async () => {
+        const { transport, link } = await makeLink();
+        const total = 100 * 1024 + 37;
+        for (let sent = 0; sent < total;) {
+            const size = Math.min(997, total - sent);
+            transport.push(Array.from({ length: size }, (_, i) => (sent + i) & 0xFF));
+            sent += size;
+        }
+
+        const recent = link.recentlyReceived();
+
+        expect(recent.length).toBe(64 * 1024);
+        expect(recent[0]).toBe((total - 64 * 1024) & 0xFF);
+        expect(recent[recent.length - 1]).toBe((total - 1) & 0xFF);
+        expect(recent.every((byte, i) => byte === ((total - 64 * 1024 + i) & 0xFF))).toBe(true);
+    });
+
+    it('holds a chunk larger than the ring by its tail', async () => {
+        const { transport, link } = await makeLink();
+        transport.push(Array.from({ length: 70 * 1024 }, (_, i) => i & 0xFF));
+
+        const recent = link.recentlyReceived();
+
+        expect(recent.length).toBe(64 * 1024);
+        expect(recent[0]).toBe((6 * 1024) & 0xFF);
+    });
+});

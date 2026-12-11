@@ -76,6 +76,7 @@ import {
     planRampMigration,
     type RampMigrationReport
 } from './eeprom/ramp-migration';
+import { setUpPx4UsbForPassthrough } from './fc/mavlink';
 import { Mcu, createMcuInfo, type McuInfo } from './mcu';
 import { decodeBytesZ } from './text';
 import type { Transport } from './transport';
@@ -1467,6 +1468,32 @@ export class Am32Session {
      * Terminal: a disconnected session cannot be reconnected, because the link's
      * RX subscription is gone with it. Build a new one.
      */
+    /**
+     * Free a PX4 board's USB port for the ESC configuration server: set
+     * `SYS_USB_AUTO=1` over MAVLink and reboot it (`fc/mavlink.ts`). The answer to
+     * a connect that failed with {@link SessionError.px4UsbInMavlink}. The port
+     * drops with the reboot, so this ends the session; connect again with a new
+     * one once the port is back.
+     */
+    setUpPx4Passthrough (): Promise<void> {
+        return this.exclusive(async () => {
+            this.requireMspAvailable('set up PX4');
+            if (!this.transport.isOpen) {
+                await this.transport.open({ baudRate: this.baudRate });
+            }
+            try {
+                await setUpPx4UsbForPassthrough(this.transport, {
+                    clock: this.clock,
+                    log: message => this.emitter.emit('log', { level: 'info', message: `PX4: ${message}` })
+                });
+            } catch (error) {
+                throw new SessionError('fc-detect', `could not set PX4 up for ESC passthrough: ${describeError(error)}`, { cause: error });
+            } finally {
+                await this.disconnectImpl();
+            }
+        });
+    }
+
     disconnect (): Promise<void> {
         return this.exclusive(() => this.disconnectImpl());
     }

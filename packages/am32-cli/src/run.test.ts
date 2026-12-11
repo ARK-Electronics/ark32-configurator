@@ -414,10 +414,10 @@ describe('ark32 set', () => {
     });
 
     it('warns when nothing changed, because a skipped field looks the same', async () => {
-        // The simulated ESC already holds 8, and `encodeSettings` silently skips a
+        // The simulated ESC already holds 14, and `encodeSettings` silently skips a
         // field the layout revision excludes -- so "unchanged" covers both cases and
         // has to be said out loud.
-        const result = await cli(['--sim', '--escs', '1', 'set', '--esc', '1', 'TIMING_ADVANCE=8']);
+        const result = await cli(['--sim', '--escs', '1', 'set', '--esc', '1', 'MOTOR_POLES=14']);
         expect(result.code).toBe(EXIT_OK);
         expect(result.stdout).toContain('unchanged');
         expect(result.stderr).toContain('nothing changed');

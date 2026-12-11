@@ -21,7 +21,8 @@ import { parseArgs, type GlobalOptions } from '../args';
 import { Reporter } from '../report';
 import { createSimRig, driveVirtualClock } from '../sim';
 import type { CliEnv } from '../env';
-import { commandDefaults, commandWrite, imagePatch, parseAssignment, validateSettingsImage } from './settings';
+import { commandEnumerate } from './info';
+import { commandDefaults, commandSet, commandWrite, imagePatch, parseAssignment, validateSettingsImage, type Assignment } from './settings';
 
 const FIXTURE = new Uint8Array(readFileSync(new URL('../../fixtures/fixture.bin', import.meta.url)));
 
@@ -241,6 +242,88 @@ describe('commandDefaults: what reaches the ESC', () => {
         // `apply defaults` has always cleared the melody: tune[0] == 0xFF is the
         // "no melody" marker.
         expect(after[0x30]).toBe(0xFF);
+    });
+
+    it('marks an erased page configured, so it stops reading as blank', async () => {
+        const h = await rig(['--sim', '--escs', '1', 'defaults', '--esc', '1']);
+        const { reporter } = silentReporter(globalsFor(['--sim', 'enumerate']));
+        h.esc.poke(h.esc.eepromOffset + EepromLayout.BOOT_BYTE.offset, [0xFF]);
+
+        const outcome = await h.drive(() => commandDefaults(h.session, [0], h.escCount, true, reporter));
+
+        expect(outcome.exitCode).toBe(0);
+        expect(h.esc.eeprom[EepromLayout.BOOT_BYTE.offset]).toBe(0x01);
+    });
+
+    it('leaves the boot byte of an unfinished flash alone, so the bootloader still holds the ESC', async () => {
+        const h = await rig(['--sim', '--escs', '1', 'defaults', '--esc', '1']);
+        const { reporter } = silentReporter(globalsFor(['--sim', 'enumerate']));
+        h.esc.poke(h.esc.eepromOffset + EepromLayout.BOOT_BYTE.offset, [0x00]);
+
+        await h.drive(() => commandDefaults(h.session, [0], h.escCount, true, reporter));
+
+        expect(h.esc.eeprom[EepromLayout.BOOT_BYTE.offset]).toBe(0x00);
+    });
+});
+
+describe('commandSet: values the ESC\'s schema does not allow', () => {
+    const assignment = (operand: string): Assignment => {
+        const parsed = parseAssignment(operand);
+        expect(parsed).not.toBeTypeOf('string');
+        return parsed as Assignment;
+    };
+
+    it('refuses an enum value outside its list and writes nothing', async () => {
+        const h = await rig(['--sim', '--escs', '1', 'set', '--esc', '1', 'BRAKE_ON_STOP=127']);
+        const { reporter } = silentReporter(globalsFor(['--sim', 'enumerate']));
+        const before = h.esc.eeprom;
+
+        const outcome = await h.drive(() => commandSet(h.session, [0], h.escCount, [assignment('BRAKE_ON_STOP=127')], true, reporter));
+
+        expect(outcome.exitCode).not.toBe(0);
+        expect(outcome.lines.join('\n')).toMatch(/BRAKE_ON_STOP=127 is not one of 0 \(Off\)/);
+        expect(Array.from(h.esc.eeprom)).toEqual(Array.from(before));
+    });
+
+    it('refuses the whole write when one value is out of range', async () => {
+        const h = await rig(['--sim', '--escs', '1', 'set', '--esc', '1', 'BEEP_VOLUME=3', 'TIMING_ADVANCE=127']);
+        const { reporter } = silentReporter(globalsFor(['--sim', 'enumerate']));
+        const before = h.esc.eeprom;
+
+        const outcome = await h.drive(() => commandSet(h.session, [0], h.escCount, [assignment('BEEP_VOLUME=3'), assignment('TIMING_ADVANCE=127')], true, reporter));
+
+        expect(outcome.exitCode).not.toBe(0);
+        expect(outcome.lines.join('\n')).toMatch(/TIMING_ADVANCE=127 is outside 10-42/);
+        expect(Array.from(h.esc.eeprom)).toEqual(Array.from(before));
+    });
+
+    it('writes in-range values and a limit\'s disabled value', async () => {
+        const h = await rig(['--sim', '--escs', '1', 'set', '--esc', '1', 'TIMING_ADVANCE=20', 'TEMPERATURE_LIMIT=255']);
+        const { reporter } = silentReporter(globalsFor(['--sim', 'enumerate']));
+
+        const outcome = await h.drive(() => commandSet(h.session, [0], h.escCount, [assignment('TIMING_ADVANCE=20'), assignment('TEMPERATURE_LIMIT=255')], true, reporter));
+
+        expect(outcome.exitCode).toBe(0);
+        expect(h.esc.eeprom[EepromLayout.TIMING_ADVANCE.offset]).toBe(20);
+        expect(h.esc.eeprom[EepromLayout.TEMPERATURE_LIMIT.offset]).toBe(255);
+    });
+});
+
+describe('commandEnumerate: ESCs that read back but need attention', () => {
+    it('says an unfinished flash needs flashing again and a blank page needs defaults', async () => {
+        const h = await rig(['--sim', '--escs', '3', 'enumerate']);
+        const [, unfinished, blank] = h.harness.escs as SimEsc[];
+        unfinished!.poke(unfinished!.eepromOffset + EepromLayout.BOOT_BYTE.offset, [0x00]);
+        blank!.poke(blank!.eepromOffset + EepromLayout.BOOT_BYTE.offset, [0xFF]);
+
+        const results = await h.drive(() => h.session.enumerate());
+        const outcome = commandEnumerate(h.session.fc!, h.escCount, results);
+        const text = outcome.lines.join('\n');
+
+        expect(text).not.toMatch(/ESC #1 [^\n]*\n\s+(firmware|settings)/);
+        expect(text).toMatch(/ESC #2 [^\n]*\n\s+firmware incomplete/);
+        expect(text).toMatch(/ESC #3 [^\n]*\n\s+settings blank/);
+        expect(outcome.data).toMatchObject({ escs: [{ pageState: 'ok' }, { pageState: 'unfinished-flash' }, { pageState: 'unconfigured' }] });
     });
 });
 

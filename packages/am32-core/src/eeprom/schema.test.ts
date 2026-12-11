@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decode, encode } from './codec';
 import { createDefaultImage, defaultSettings } from './defaults';
-import { BUNDLED_SCHEMA, compareFirmware, contextFromImage, fromRaw, resolveSchema, toRaw, validateSchema, type EepromSchema } from './schema';
+import { BUNDLED_SCHEMA, compareFirmware, contextFromImage, fromRaw, rawValueProblem, resolveSchema, toRaw, validateSchema, type EepromSchema } from './schema';
 
 function schemaCopy (): EepromSchema { return structuredClone(BUNDLED_SCHEMA); }
 
@@ -131,5 +131,32 @@ describe('living EEPROM schema', () => {
         future.fields.bootByte!.preserveOnDefaults = false;
         future.fields.bootByte!.readOnly = false;
         expect(defaultSettings(future, context).BOOT_BYTE).toBeUndefined();
+    });
+});
+
+describe('rawValueProblem', () => {
+    const ark = resolveSchema(BUNDLED_SCHEMA, { layout: 4, firmware: '32.3' }).aliases;
+
+    it('takes an enum only from its values', () => {
+        expect(rawValueProblem(ark.BRAKE_ON_STOP!, 2)).toBeNull();
+        expect(rawValueProblem(ark.BRAKE_ON_STOP!, 127)).toMatch(/not one of 0 \(Off\)/);
+    });
+
+    it('takes a number only inside its raw range at this ESC\'s layout', () => {
+        expect(rawValueProblem(ark.TIMING_ADVANCE!, 26)).toBeNull();
+        expect(rawValueProblem(ark.TIMING_ADVANCE!, 127)).toBe('outside 10-42');
+        expect(rawValueProblem(ark.PWM_FREQUENCY!, 144)).toBeNull();
+        expect(rawValueProblem(ark.PWM_FREQUENCY!, 145)).toBe('outside 8-144');
+    });
+
+    it('passes the disabled value and an out-of-range default the firmware reads as off', () => {
+        expect(rawValueProblem(ark.TEMPERATURE_LIMIT!, 255)).toBeNull();
+        expect(rawValueProblem(ark.TEMPERATURE_LIMIT!, 141)).toBeNull();
+        expect(rawValueProblem(ark.TEMPERATURE_LIMIT!, 150)).toBe('outside 70-140');
+        expect(rawValueProblem(ark.CURRENT_LIMIT!, 0)).toBeNull();
+    });
+
+    it('refuses a fraction', () => {
+        expect(rawValueProblem(ark.BEEP_VOLUME!, 2.5)).toBe('not a whole number');
     });
 });

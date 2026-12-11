@@ -228,15 +228,16 @@ export class MspSession {
                     { px4UsbInMavlink: true }
                 );
             }
-            // ArduPilot boards enumerate two CDC ports with one VID:PID, and only
-            // the first (SERIAL0) hands itself to the ESC passthrough. The second
-            // keeps sending heartbeats through the whole idle window.
+            // ArduPilot hands one port to the ESC passthrough, SERVO_BLH_PORT
+            // (SERIAL0, the first USB port, by default), and only when
+            // SERVO_BLH_AUTO or SERVO_BLH_MASK is set. Its boards enumerate two
+            // USB ports with one VID:PID, so the usual cause is the second one.
             if (autopilot === MAV_AUTOPILOT_ARDUPILOTMEGA) {
                 throw new SessionError(
                     'fc-detect',
                     'this ArduPilot flight controller answers only MAVLink on this port. ArduPilot boards show ' +
-                    'two USB serial ports and only the first passes through to the ESCs, so connect to the other ' +
-                    'one. If this is the first, close any ground station using it',
+                    'two USB serial ports and only the first passes through to the ESCs, so try the other one. ' +
+                    'If that fails too, set SERVO_BLH_AUTO to 1 and reboot the flight controller',
                     { ardupilotMavlinkOnly: true }
                 );
             }

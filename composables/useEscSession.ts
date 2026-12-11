@@ -256,11 +256,12 @@ export const useEscSession = () => {
                 logStore.logError(message(error));
                 toast.add({
                     id: `ardupilot-port-${Date.now()}`,
-                    title: 'This is ArduPilot\'s second USB port',
+                    title: 'ArduPilot isn\'t passing through to the ESCs on this port',
                     color: 'orange',
                     timeout: 0,
                     description: 'ArduPilot boards show up as two serial ports with the same name, and only the ' +
-                        'first passes through to the ESCs. Pick the other one, then Connect.',
+                        'first passes through to the ESCs, so pick the other one and Connect. If that fails too, ' +
+                        'set SERVO_BLH_AUTO to 1 in your ground station and reboot the flight controller.',
                     // The toast sits over the port controls, so the way out has to be on it.
                     ...(pickPort ? { actions: [{ label: 'Pick another port', click: () => pickPort() }] } : {})
                 });

@@ -69,7 +69,7 @@ export class SessionError extends Error {
     readonly px4UsbInMavlink?: boolean;
     /**
      * An `fc-detect` failure from an ArduPilot board that kept talking MAVLink
-     * through the idle window: almost always its second USB port.
+     * through the idle window: its second USB port, or passthrough not enabled.
      */
     readonly ardupilotMavlinkOnly?: boolean;
 

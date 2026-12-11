@@ -129,7 +129,8 @@ export async function run (argv: readonly string[], env: CliEnv): Promise<ExitCo
             reporter.warn(`ark32 -p ${parsed.globals.port ?? '<port>'} px4-setup does that`);
         }
         if (error instanceof SessionError && error.ardupilotMavlinkOnly) {
-            reporter.warn('on Linux the first port is the /dev/serial/by-id entry ending in -if00; ark32 ports lists them');
+            reporter.warn('on Linux the first port is the /dev/serial/by-id entry ending in -if00 (ark32 ports lists them); ' +
+                'passthrough also needs SERVO_BLH_AUTO=1');
         }
         return reporter.fail(parsed.command, error, exitCodeForError(error));
     }

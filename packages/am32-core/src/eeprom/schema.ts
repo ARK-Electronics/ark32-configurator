@@ -162,6 +162,31 @@ export function isPreservedOnDefaults (field: SchemaField): boolean {
     return field.preserveOnDefaults === true || field.offset < 5 || (field.offset >= 176 && field.offset < 184);
 }
 
+/**
+ * Why `raw` is not a value this field takes, or null when it is. A field's
+ * disabled value and an out-of-range default (the 141 and 102 "off" bytes)
+ * are values the firmware is built to read, so they pass.
+ */
+export function rawValueProblem (field: SchemaField, raw: number): string | null {
+    if (!Number.isInteger(raw)) {
+        return 'not a whole number';
+    }
+    if (raw === field.disabledValue?.raw || raw === field.default?.raw) {
+        return null;
+    }
+    if (field.values?.length) {
+        return field.values.some(entry => entry.raw === raw)
+            ? null
+            : `not one of ${field.values.map(entry => `${entry.raw} (${entry.name})`).join(', ')}`;
+    }
+    if (field.type === 'bool') {
+        return raw === 0 || raw === 1 ? null : 'not 0 or 1';
+    }
+    const min = field.raw?.min ?? 0;
+    const max = field.raw?.max ?? 2 ** (8 * field.size) - 1;
+    return raw < min || raw > max ? `outside ${min}-${max}` : null;
+}
+
 export function fieldDefaultRaw (field: SchemaField): number | number[] | undefined {
     const raw = field.default?.raw;
     return typeof raw === 'number' && isDisabledRaw(field, raw) ? field.disabledValue!.raw : raw;

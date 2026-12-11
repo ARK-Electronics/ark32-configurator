@@ -36,6 +36,7 @@ import {
 import type { Link } from '../link/link';
 import { DEFAULT_TIMEOUT_POLICY, TimeoutPolicy } from '../link/timeout-policy';
 import { decodeBytes } from '../text';
+import { MAV_AUTOPILOT_PX4, findHeartbeat } from './mavlink';
 import { GENERIC_QUIRKS, quirksForFcVariantId, type FcQuirks } from './quirks';
 
 export interface FcApiVersion {
@@ -218,6 +219,14 @@ export class MspSession {
         }
 
         if (!api) {
+            if (findHeartbeat(this.link.recentlyReceived())?.autopilot === MAV_AUTOPILOT_PX4) {
+                throw new SessionError(
+                    'fc-detect',
+                    'this PX4 flight controller is talking MAVLink on USB, so it cannot hear the configurator. ' +
+                    'Set it up for ESC passthrough (SYS_USB_AUTO=1, then a reboot) and connect again',
+                    { px4UsbInMavlink: true }
+                );
+            }
             throw new SessionError(
                 'fc-detect',
                 `no MSP reply after ${this.clock.now() - startedAt}ms. ` +

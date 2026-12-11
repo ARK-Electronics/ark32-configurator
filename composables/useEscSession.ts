@@ -238,7 +238,19 @@ export const useEscSession = () => {
                 serialStore.$reset();
             }
 
-            if (error instanceof SessionError && error.reason === 'transport') {
+            if (error instanceof SessionError && error.px4UsbInMavlink) {
+                logStore.logError(message(error));
+                toast.add({
+                    id: `px4-usb-${Date.now()}`,
+                    title: 'PX4 is talking MAVLink on USB',
+                    color: 'orange',
+                    timeout: 0,
+                    description: 'PX4 hears the configurator only when its USB port is set to auto-detect ' +
+                        '(SYS_USB_AUTO=1) and nothing else has used the port since power-up. Set it up sets the ' +
+                        'parameter, which stays set, and reboots the flight controller.',
+                    actions: [{ label: 'Set it up', click: () => setUpPx4(port, baudRate) }]
+                });
+            } else if (error instanceof SessionError && error.reason === 'transport') {
                 surface('Error', error);
                 toast.add({
                     icon: 'i-material-symbols-mimo-disconnect-outline',
@@ -252,6 +264,35 @@ export const useEscSession = () => {
             return false;
         }
     };
+
+    /**
+     * Set a PX4 board's USB port to auto-detect and reboot it, on a session of its
+     * own: the connect that found the port talking MAVLink has already let go of it.
+     */
+    const setUpPx4 = (port: SerialPort, baudRate: number): Promise<boolean> =>
+        exclusive('the PX4 setup', async () => {
+            await disconnect({ quiet: true });
+            const session = new Am32Session({
+                transport: new WebSerialTransport(port, { log: logStore.log }),
+                baudRate
+            });
+            mirror(session);
+            try {
+                await session.setUpPx4Passthrough();
+                toast.add({
+                    id: `px4-setup-${Date.now()}`,
+                    title: 'PX4 set up for ESC passthrough',
+                    color: 'green',
+                    description: 'The flight controller is rebooting. Connect again once its port is back, in about 10 seconds.'
+                });
+                return true;
+            } catch (error) {
+                surface('Could not set PX4 up', error);
+                return false;
+            } finally {
+                unmirror();
+            }
+        }, () => false);
 
     /**
      * Leave passthrough, close the port and clear the stores. Safe to repeat.
@@ -549,6 +590,7 @@ export const useEscSession = () => {
 
     return {
         connect,
+        setUpPx4,
         disconnect,
         readAll,
         saveDirtySettings,

@@ -91,6 +91,13 @@
             <SchemaSettingsPanel panel="esc" :esc-info="[mcu]" :disabled="escStore.isBusy" @change="emit('change', { ...$event, index })" />
           </div>
         </div>
+        <div v-if="mcu?.settingsBuffer[0] === 0xFF" class="flex items-center justify-center gap-4">
+          <UIcon name="i-heroicons-exclamation-triangle-16-solid" class="w-10 h-10 text-red-700" />
+          <div class="text-red-700 font-bold">
+            <p>Settings are blank.</p>
+            <p>Send default config to fix</p>
+          </div>
+        </div>
         <div v-if="mcu?.settingsBuffer[0] === 0x00" class="flex items-center justify-center gap-4">
           <UIcon name="i-heroicons-exclamation-triangle-16-solid" class="w-10 h-10 text-red-700" />
           <div class="text-red-700 font-bold">
@@ -119,7 +126,7 @@ const emit = defineEmits<{(e: 'change', value: SettingChange & { index: number }
 }>();
 
 const iconName = computed(() => `i-material-symbols-counter-${props.index + 1}-outline`);
-const isEscError = computed(() => props.esc?.isError || props.esc?.data?.settingsBuffer[0] === 0x00);
+const isEscError = computed(() => props.esc?.isError || props.esc?.data?.settingsBuffer[0] === 0x00 || props.esc?.data?.settingsBuffer[0] === 0xFF);
 
 const mcu = computed(() => props.esc?.data);
 

@@ -25,7 +25,8 @@ export const COMMANDS = [
     'defaults',
     'releases',
     'flash',
-    'reset'
+    'reset',
+    'px4-setup'
 ] as const;
 
 export type CommandName = typeof COMMANDS[number];
@@ -154,7 +155,8 @@ const COMMAND_FLAGS: Record<CommandName, readonly string[]> = {
     defaults: ['--esc', '--no-verify'],
     releases: [],
     flash: ['--esc', '--hex', '--release', '--no-verify', '--allow-mcu-mismatch', '--cells'],
-    reset: ['--esc']
+    reset: ['--esc'],
+    'px4-setup': []
 };
 
 /** Commands that require `--esc`. Every command that takes it requires it. */
@@ -225,6 +227,8 @@ Commands
   flash    --esc 1|all --hex FILE         flash an Intel HEX firmware image
            --esc all --release TAG        ...or each ESC's matching release asset
   reset    --esc all                      leave the bootloader and run the firmware
+  px4-setup                               PX4 only: set SYS_USB_AUTO=1 over MAVLink and reboot,
+                                          so the USB port answers the configurator
 
 Global flags
   -p, --port PATH        serial device (/dev/ttyACM0, COM3). Required without --sim

@@ -406,6 +406,7 @@ import {
     plausibleFcPackCells
 } from 'am32-core/eeprom/ramp-migration';
 import { factoryDefaultsFor } from 'am32-core/eeprom/factory-defaults';
+import { pageState } from 'am32-core/eeprom/page-state';
 import { findFirmwareAsset } from 'am32-core/releases';
 import db from '~/src/db';
 import { NO_DEVICE } from '~/stores/serial';
@@ -426,7 +427,9 @@ const escStore = useEscStore();
 const { logError } = useLogStore();
 const escSession = useEscSession();
 
-const usbFCVendorIds = [0x0483, 0x2E3C, 0x2E8A, 0x1209, 0x26AC, 0x27AC, 0x2DAE, 0x3162, 0x35A7];
+// PX4 boards with ESC passthrough (`esc_4way`) enumerate as ARK (0x3185), Auterion's
+// FMU-v6XRT builds (0x3643) and NXP (0x1FC9); ArduPilot and Betaflight use 0x1209 and 0x0483.
+const usbFCVendorIds = [0x0483, 0x2E3C, 0x2E8A, 0x1209, 0x26AC, 0x27AC, 0x2DAE, 0x3162, 0x35A7, 0x3185, 0x3643, 0x1FC9];
 const flashModalOpen = ref(false);
 const applyDefaultConfigModalOpen = ref(false);
 const saveConfigModalOpen = ref(false);
@@ -673,36 +676,39 @@ const connectToEsc = async () => {
 
     const healthy = escStore.escData.filter(e => !e.isError && e.data);
 
-    // A fresh or half-flashed ESC: an EEPROM page that is all 0xFF or all zero.
+    // A fresh or half-flashed ESC: an EEPROM page that is all 0xFF or all zero. An
+    // erased page stops being all 0xFF once the firmware's first boot stamps its
+    // version, but its boot byte stays erased (`am32-core/eeprom/page-state`).
     const isBlank = (buffer: Uint8Array) =>
         buffer.length === 0 ||
         buffer.every(b => b === 0xFF) ||
-        buffer.reduce((acc, cur) => acc + cur, 0) === 0;
+        buffer.reduce((acc, cur) => acc + cur, 0) === 0 ||
+        pageState(buffer) === 'unconfigured';
 
-    if (healthy.some(e => isBlank(e.data.settingsBuffer))) {
+    // Only the blank ESCs are reset: the others hold settings someone chose.
+    const blank = escStore.escData
+        .map((e, i) => (!e.isError && e.data && isBlank(e.data.settingsBuffer) ? i + 1 : 0))
+        .filter(n => n > 0);
+    if (blank.length > 0) {
         toast.add({
             title: 'Error',
             color: 'red',
-            description: 'Found empty settings, flashing default settings now!'
+            description: `Found empty settings on ESC ${blank.join(', ')}, flashing default settings now!`
         });
 
-        savingOrApplyingSelectedEscs.value = escStore.escData
-            .map((e, i) => (!e.isError && e.data ? i + 1 : 0))
-            .filter(n => n > 0);
-
+        savingOrApplyingSelectedEscs.value = blank;
         await applyDefaultConfig();
         return;
     }
 
     // AM32 2.19 shipped with a TIMING_ADVANCE that means something different from
     // what it meant before, so a value carried over from an older EEPROM is wrong.
-    const needsTimingFix = healthy.some((e) => {
-        const version = `${e.data.settings.MAIN_REVISION}.${e.data.settings.SUB_REVISION}`;
-        return version.endsWith('2.19') && (e.data.settings.TIMING_ADVANCE as number) < 10;
-    });
+    const needsTimingFix = healthy.filter(e =>
+        e.data.settings.MAIN_REVISION === 2 && e.data.settings.SUB_REVISION === 19 &&
+        (e.data.settings.TIMING_ADVANCE as number) < 10);
 
-    if (needsTimingFix) {
-        for (const esc of healthy) {
+    if (needsTimingFix.length > 0) {
+        for (const esc of needsTimingFix) {
             esc.data.settings.TIMING_ADVANCE = 16;
             esc.data.settingsDirty = true;
         }

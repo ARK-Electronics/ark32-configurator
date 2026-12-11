@@ -42,6 +42,7 @@
 import { bytesEqual } from './bytes';
 import { VirtualClock, createSystemClock, type Clock } from './clock';
 import { decodeSettings, encodeSettings } from './eeprom/codec';
+import { BOOT_BYTE_CONFIGURED, pageState } from './eeprom/page-state';
 import { DEFAULT_STARTUP_MELODY } from './eeprom/defaults';
 import { boardDefaultSettings, factoryDefaultsFor } from './eeprom/factory-defaults';
 import { EEPROM_SIZE, EepromLayout, type EscSettings } from './eeprom/layout';
@@ -66,10 +67,16 @@ import {
     parseFirmwareNameRegion
 } from './firmware-version';
 import {
+    EXACT_RAMP_LAYOUT,
+    UPSTREAM_RAMP_BUILD_BOARD,
+    UPSTREAM_RAMP_BUILD_LAYOUT,
+    boardLayoutOf,
     describeRampMigration,
+    planRampBuildMigration,
     planRampMigration,
     type RampMigrationReport
 } from './eeprom/ramp-migration';
+import { setUpPx4UsbForPassthrough } from './fc/mavlink';
 import { Mcu, createMcuInfo, type McuInfo } from './mcu';
 import { decodeBytesZ } from './text';
 import type { Transport } from './transport';
@@ -854,7 +861,8 @@ export class Am32Session {
      * {@link DEFAULTS_PRESERVED_FIELDS}. The app used to write all of them: the
      * layout revision is the one that mattered, because setting an older ESC's
      * revision to 3 makes the firmware's own migration skip
-     * (`AM32/Src/settings.c:23-36`).
+     * (`AM32/Src/settings.c:23-36`). The boot byte has one exception: an erased
+     * page's 0xFF becomes 1, since the reset is what configures it.
      */
     applyDefaults (target: number, options: ApplyDefaultsOptions = {}): Promise<WriteSettingsResult> {
         return this.exclusive(() => this.writeSettingsImpl(
@@ -878,7 +886,7 @@ export class Am32Session {
                 });
                 return patch;
             },
-            { ...options, readFirmwareName: !options.image }
+            { ...options, readFirmwareName: !options.image, configureErasedPage: true }
         ));
     }
 
@@ -892,7 +900,7 @@ export class Am32Session {
     private writeSettingsImpl (
         target: number,
         patchFor: (base: Uint8Array, layoutRevision: number, fileName: string | null) => Partial<EscSettings>,
-        options: WriteSettingsOptions & { readFirmwareName?: boolean }
+        options: WriteSettingsOptions & { readFirmwareName?: boolean, configureErasedPage?: boolean }
     ): Promise<WriteSettingsResult> {
         this.requirePassthrough();
         const verify = options.verify !== false;
@@ -908,6 +916,11 @@ export class Am32Session {
             this.logSchema(target, base);
             const layoutRevision = base[EepromLayout.LAYOUT_REVISION.offset] ?? 0;
             const image = encodeSettings(base, patchFor(base, layoutRevision, fileName), layoutRevision, this.schema, contextFromImage(base));
+            // A reset configures the page, so an erased one must stop reading as unconfigured
+            // (see `eeprom/page-state`), or the app's blank-page reset would run on every read.
+            if (options.configureErasedPage && pageState(image) === 'unconfigured') {
+                image[EepromLayout.BOOT_BYTE.offset] = BOOT_BYTE_CONFIGURED;
+            }
 
             if (bytesEqual(image, base)) {
                 this.emitter.emit('log', {
@@ -1162,14 +1175,15 @@ export class Am32Session {
                 );
             }
 
+            const escName = await this.readFirmwareName(mcu);
             if (!options.allowMcuMismatch) {
-                await this.checkImageMatchesEsc(target, image, mcu);
+                this.checkImageMatchesEsc(target, image, mcu, escName);
             }
 
             const verify = options.verify !== false;
             const eepromOffset = mcu.getEepromOffset();
             const settingsImage = await this.fourWay.readAddress(eepromOffset, EEPROM_SIZE);
-            const migration = this.planRampMigration(target, image, eepromOffset, settingsImage, options.packCells);
+            const migration = this.planRampMigration(target, image, eepromOffset, settingsImage, options.packCells, escName);
 
             await this.writeBootByte(target, eepromOffset, settingsImage, 0x00, verify);
             await this.writeFirmware(target, image, mcu, verify);
@@ -1215,11 +1229,20 @@ export class Am32Session {
         image: Uint8Array,
         eepromOffset: number,
         settingsImage: Uint8Array,
-        packCells: number | undefined
+        packCells: number | undefined,
+        escName: string | null
     ): { page: Uint8Array, report: RampMigrationReport } | null {
         const nameAt = eepromOffset - FIRMWARE_NAME_BYTES;
         const imageLayout = parseEepromLayoutTag(image.subarray(nameAt, nameAt + FIRMWARE_NAME_BYTES));
-        return planRampMigration(settingsImage, imageLayout, packCells, target);
+        return planRampMigration(settingsImage, imageLayout, packCells, target) ??
+            planRampBuildMigration(settingsImage, imageLayout, escName);
+    }
+
+    /** The firmware name the ESC holds, or null when none reads back (a fresh or half-flashed board). */
+    private async readFirmwareName (mcu: Mcu): Promise<string | null> {
+        const nameAt = mcu.getEepromOffset() - FIRMWARE_NAME_BYTES;
+        const name = decodeBytesZ(await this.fourWay.readAddress(nameAt, FIRMWARE_NAME_BYTES)).trim();
+        return FIRMWARE_NAME_PATTERN.test(name) ? name : null;
     }
 
     /**
@@ -1232,7 +1255,7 @@ export class Am32Session {
      * accident and is the right behaviour on purpose: that board is exactly the
      * one that needs flashing.
      */
-    private async checkImageMatchesEsc (target: number, image: Uint8Array, mcu: Mcu): Promise<void> {
+    private checkImageMatchesEsc (target: number, image: Uint8Array, mcu: Mcu, escName: string | null): void {
         const nameAt = mcu.getEepromOffset() - FIRMWARE_NAME_BYTES;
         const hexName = decodeBytesZ(image.subarray(nameAt, nameAt + FIRMWARE_NAME_BYTES)).trim();
         if (!FIRMWARE_NAME_PATTERN.test(hexName)) {
@@ -1245,10 +1268,7 @@ export class Am32Session {
             );
         }
 
-        const escName = decodeBytesZ(
-            await this.fourWay.readAddress(nameAt, FIRMWARE_NAME_BYTES)
-        ).trim();
-        if (!FIRMWARE_NAME_PATTERN.test(escName)) {
+        if (escName === null) {
             this.emitter.emit('log', {
                 level: 'warn',
                 message: `ESC #${target + 1}: no firmware name to check the hex against; flashing ${hexName}`
@@ -1265,9 +1285,12 @@ export class Am32Session {
             );
         }
 
-        const hexLayout = hexName.slice(0, hexName.lastIndexOf('_'));
-        const escLayout = escName.slice(0, escName.lastIndexOf('_'));
-        if (hexLayout !== escLayout) {
+        const hexLayout = boardLayoutOf(hexName);
+        const escLayout = boardLayoutOf(escName);
+        // Upstream's RAMP build is the same board; an ARK32 image converts its ramp (see `planRampBuildMigration`).
+        const rampBuildToArk32 = escLayout === UPSTREAM_RAMP_BUILD_LAYOUT && hexLayout === UPSTREAM_RAMP_BUILD_BOARD &&
+            (parseEepromLayoutTag(image.subarray(nameAt, nameAt + FIRMWARE_NAME_BYTES)) ?? 0) >= EXACT_RAMP_LAYOUT;
+        if (hexLayout !== escLayout && !rampBuildToArk32) {
             throw new SessionError(
                 'image',
                 `layout does not match: the ESC runs ${escLayout} and the hex is ${hexLayout}`,
@@ -1445,6 +1468,32 @@ export class Am32Session {
      * Terminal: a disconnected session cannot be reconnected, because the link's
      * RX subscription is gone with it. Build a new one.
      */
+    /**
+     * Free a PX4 board's USB port for the ESC configuration server: set
+     * `SYS_USB_AUTO=1` over MAVLink and reboot it (`fc/mavlink.ts`). The answer to
+     * a connect that failed with {@link SessionError.px4UsbInMavlink}. The port
+     * drops with the reboot, so this ends the session; connect again with a new
+     * one once the port is back.
+     */
+    setUpPx4Passthrough (): Promise<void> {
+        return this.exclusive(async () => {
+            this.requireMspAvailable('set up PX4');
+            if (!this.transport.isOpen) {
+                await this.transport.open({ baudRate: this.baudRate });
+            }
+            try {
+                await setUpPx4UsbForPassthrough(this.transport, {
+                    clock: this.clock,
+                    log: message => this.emitter.emit('log', { level: 'info', message: `PX4: ${message}` })
+                });
+            } catch (error) {
+                throw new SessionError('fc-detect', `could not set PX4 up for ESC passthrough: ${describeError(error)}`, { cause: error });
+            } finally {
+                await this.disconnectImpl();
+            }
+        });
+    }
+
     disconnect (): Promise<void> {
         return this.exclusive(() => this.disconnectImpl());
     }

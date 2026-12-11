@@ -98,6 +98,14 @@ Exit codes:
 | `2` | connect or FC detection failed; nothing is known about the ESCs |
 | `3` | bad arguments; nothing was attempted |
 
+## PX4
+
+PX4 answers the configurator over USB only when `SYS_USB_AUTO` is 1 (auto-detect,
+not PX4's default of 2) and nothing has spoken MAVLink on the port since it was
+plugged in. A connect that finds the port talking MAVLink says so; `ark32 -p PORT
+px4-setup` sets the parameter over MAVLink, which stays set, and reboots the flight
+controller, as PX4's `Tools/esc_4way.py` does. Connect again once the port is back.
+
 ## What `write` does not write
 
 `ark32 write -i FILE` applies a settings image while preserving six fields the file
@@ -110,7 +118,19 @@ sitting in its bootloader.
 
 Everything else in the file is applied, byte-preserving: bytes the layout does not
 name, and fields the ESC's layout revision excludes, are left exactly as the ESC had
-them. `ark32 set` writes any field you name explicitly.
+them. `ark32 set` writes any field you name explicitly, if the value is one the
+field takes at that ESC's layout and firmware; otherwise nothing is written to that
+ESC.
+
+## What `enumerate` flags
+
+An ESC that answers but needs attention gets a second line, and `pageState` in the
+JSON:
+
+| `pageState` | Boot byte | Fix |
+|---|---|---|
+| `unfinished-flash` | 0 (any value but 1 or 0xFF) | `flash` again: the bootloader won't start the firmware |
+| `unconfigured` | 0xFF | `defaults`: the page was erased and the firmware runs on leftover bytes |
 
 ## Licence
 

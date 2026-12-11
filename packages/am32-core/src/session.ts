@@ -67,7 +67,12 @@ import {
     parseFirmwareNameRegion
 } from './firmware-version';
 import {
+    EXACT_RAMP_LAYOUT,
+    UPSTREAM_RAMP_BUILD_BOARD,
+    UPSTREAM_RAMP_BUILD_LAYOUT,
+    boardLayoutOf,
     describeRampMigration,
+    planRampBuildMigration,
     planRampMigration,
     type RampMigrationReport
 } from './eeprom/ramp-migration';
@@ -1169,14 +1174,15 @@ export class Am32Session {
                 );
             }
 
+            const escName = await this.readFirmwareName(mcu);
             if (!options.allowMcuMismatch) {
-                await this.checkImageMatchesEsc(target, image, mcu);
+                this.checkImageMatchesEsc(target, image, mcu, escName);
             }
 
             const verify = options.verify !== false;
             const eepromOffset = mcu.getEepromOffset();
             const settingsImage = await this.fourWay.readAddress(eepromOffset, EEPROM_SIZE);
-            const migration = this.planRampMigration(target, image, eepromOffset, settingsImage, options.packCells);
+            const migration = this.planRampMigration(target, image, eepromOffset, settingsImage, options.packCells, escName);
 
             await this.writeBootByte(target, eepromOffset, settingsImage, 0x00, verify);
             await this.writeFirmware(target, image, mcu, verify);
@@ -1222,11 +1228,20 @@ export class Am32Session {
         image: Uint8Array,
         eepromOffset: number,
         settingsImage: Uint8Array,
-        packCells: number | undefined
+        packCells: number | undefined,
+        escName: string | null
     ): { page: Uint8Array, report: RampMigrationReport } | null {
         const nameAt = eepromOffset - FIRMWARE_NAME_BYTES;
         const imageLayout = parseEepromLayoutTag(image.subarray(nameAt, nameAt + FIRMWARE_NAME_BYTES));
-        return planRampMigration(settingsImage, imageLayout, packCells, target);
+        return planRampMigration(settingsImage, imageLayout, packCells, target) ??
+            planRampBuildMigration(settingsImage, imageLayout, escName);
+    }
+
+    /** The firmware name the ESC holds, or null when none reads back (a fresh or half-flashed board). */
+    private async readFirmwareName (mcu: Mcu): Promise<string | null> {
+        const nameAt = mcu.getEepromOffset() - FIRMWARE_NAME_BYTES;
+        const name = decodeBytesZ(await this.fourWay.readAddress(nameAt, FIRMWARE_NAME_BYTES)).trim();
+        return FIRMWARE_NAME_PATTERN.test(name) ? name : null;
     }
 
     /**
@@ -1239,7 +1254,7 @@ export class Am32Session {
      * accident and is the right behaviour on purpose: that board is exactly the
      * one that needs flashing.
      */
-    private async checkImageMatchesEsc (target: number, image: Uint8Array, mcu: Mcu): Promise<void> {
+    private checkImageMatchesEsc (target: number, image: Uint8Array, mcu: Mcu, escName: string | null): void {
         const nameAt = mcu.getEepromOffset() - FIRMWARE_NAME_BYTES;
         const hexName = decodeBytesZ(image.subarray(nameAt, nameAt + FIRMWARE_NAME_BYTES)).trim();
         if (!FIRMWARE_NAME_PATTERN.test(hexName)) {
@@ -1252,10 +1267,7 @@ export class Am32Session {
             );
         }
 
-        const escName = decodeBytesZ(
-            await this.fourWay.readAddress(nameAt, FIRMWARE_NAME_BYTES)
-        ).trim();
-        if (!FIRMWARE_NAME_PATTERN.test(escName)) {
+        if (escName === null) {
             this.emitter.emit('log', {
                 level: 'warn',
                 message: `ESC #${target + 1}: no firmware name to check the hex against; flashing ${hexName}`
@@ -1272,9 +1284,12 @@ export class Am32Session {
             );
         }
 
-        const hexLayout = hexName.slice(0, hexName.lastIndexOf('_'));
-        const escLayout = escName.slice(0, escName.lastIndexOf('_'));
-        if (hexLayout !== escLayout) {
+        const hexLayout = boardLayoutOf(hexName);
+        const escLayout = boardLayoutOf(escName);
+        // Upstream's RAMP build is the same board; an ARK32 image converts its ramp (see `planRampBuildMigration`).
+        const rampBuildToArk32 = escLayout === UPSTREAM_RAMP_BUILD_LAYOUT && hexLayout === UPSTREAM_RAMP_BUILD_BOARD &&
+            (parseEepromLayoutTag(image.subarray(nameAt, nameAt + FIRMWARE_NAME_BYTES)) ?? 0) >= EXACT_RAMP_LAYOUT;
+        if (hexLayout !== escLayout && !rampBuildToArk32) {
             throw new SessionError(
                 'image',
                 `layout does not match: the ESC runs ${escLayout} and the hex is ${hexLayout}`,

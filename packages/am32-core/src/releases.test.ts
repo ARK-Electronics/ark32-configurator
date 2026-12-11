@@ -50,6 +50,15 @@ describe('findFirmwareAsset', () => {
             .toBe('ARK32_REF_G431_3.0.3.hex');
     });
 
+    it('gives an ESC on upstream\'s RAMP build the ARK32 asset for its board', () => {
+        const ark32 = [{ name: 'ARK32_ARK_4IN1_F051_32.3.hex' }, { name: 'ARK32_ARK_4IN1_F051_32.3.factory.hex' }];
+        expect(findFirmwareAsset(ark32, 'ARK_4IN1_RAMP_F051')?.name).toBe('ARK32_ARK_4IN1_F051_32.3.hex');
+        // In an upstream release the RAMP build's own asset still wins, and only ARK32 assets stand in.
+        const upstream = [{ name: 'AM32_ARK_4IN1_F051_2.22.hex' }, { name: 'AM32_ARK_4IN1_RAMP_F051_2.22.hex' }];
+        expect(findFirmwareAsset(upstream, 'ARK_4IN1_RAMP_F051')?.name).toBe('AM32_ARK_4IN1_RAMP_F051_2.22.hex');
+        expect(findFirmwareAsset([{ name: 'AM32_ARK_4IN1_F051_2.22.hex' }], 'ARK_4IN1_RAMP_F051')).toBeNull();
+    });
+
     it('matches a ship version with no -ark tag', () => {
         const assets = [
             { name: 'ARK32_ARK_4IN1_F051_3.0.3.hex' }

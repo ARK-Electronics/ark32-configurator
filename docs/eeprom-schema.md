@@ -95,6 +95,18 @@ Pages written by tools that do not migrate (the upstream AM32 configurator,
 DroneCAN parameter writes) arrive at layout 4 with the stored value unchanged,
 and then run it exactly.
 
+## Ramp migration: upstream's ARK_4IN1_RAMP build
+
+Upstream AM32's `ARK_4IN1_RAMP_F051` is the `ARK_4IN1_F051` board with a 10 kHz
+loop and running-regime caps of one count, so a stored ramp runs at half the
+rate and never above 0.5 %/ms once the motor runs; below 10 the raw value is a
+step every 10th tick, 0.05 %/ms per unit. ARK32 runs that hardware as
+`ARK_4IN1_F051`, so an ESC on the RAMP build may take an image that declares
+layout 4 without `allowMcuMismatch`, and the flash converts its ramp to the
+slowest rate the RAMP build ran, in whole tenths and at least 0.1: anything from
+1.0 up becomes 0.5 %/ms. The page has no mark of the RAMP build, only the
+firmware name does, so a settings file saved from one is applied as is.
+
 ## Reset defaults
 
 Apply defaults (app) and `ark32 defaults` write an ARK board's production

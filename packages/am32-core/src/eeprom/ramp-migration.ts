@@ -58,16 +58,23 @@ export interface RampRates {
     highRpm: number;
 }
 
-/** What {@link migrateScaledRamp} decided, for logs, the CLI and the UI. */
+/** What a ramp migration decided, for logs, the CLI and the UI. */
 export interface RampMigrationReport {
+    /**
+     * Which firmware's ramp was converted: ARK's voltage-scaled layout 3
+     * ({@link migrateScaledRamp}), or upstream AM32's `ARK_4IN1_RAMP` build
+     * ({@link migrateRampBuildRamp}).
+     */
+    source: 'ark-layout-3' | 'upstream-ramp-build';
     /** Stored `MAX_RAMP` before, raw tenths of %/ms. */
     from: number;
     /** Stored `MAX_RAMP` after, raw tenths of %/ms. Runs exactly under layout 4. */
     to: number;
-    cells: number;
-    /** The pack voltage the old ramp was evaluated at (full charge). */
-    volts: number;
-    /** What layout-3 firmware ran for `from` at `volts`, per regime. */
+    /** The pack the layout-3 ramp was evaluated for; layout 3 only. */
+    cells?: number;
+    /** The pack voltage the old ramp was evaluated at (full charge); layout 3 only. */
+    volts?: number;
+    /** What the old firmware ran for `from`, per regime. */
     flew: RampRates;
 }
 
@@ -121,7 +128,77 @@ export function migrateScaledRamp (raw: number, cells: number): RampMigrationRep
     const flew = scaledRampRates(raw, volts);
     const slowest = Math.min(flew.startup, flew.lowRpm, flew.highRpm);
     const to = Math.min(MAX_RAMP_RAW, Math.max(MIN_RAMP_RAW, slowest));
-    return { from: raw, to, cells, volts, flew };
+    return { source: 'ark-layout-3', from: raw, to, cells, volts, flew };
+}
+
+/**
+ * Upstream AM32's `ARK_4IN1_RAMP_F051`: the `ARK_4IN1_F051` board with a 10 kHz
+ * control loop and running-regime caps of one count (upstream `Inc/targets.h`),
+ * so the same stored ramp runs at half the rate, and never above 0.5 %/ms once
+ * the motor runs. ARK32 runs that hardware as `ARK_4IN1_F051`.
+ */
+export const UPSTREAM_RAMP_BUILD_LAYOUT = 'ARK_4IN1_RAMP';
+export const UPSTREAM_RAMP_BUILD_BOARD = 'ARK_4IN1';
+const RAMP_BUILD_CAPS = { startup: 2, lowRpm: 1, highRpm: 1 } as const;
+/** One count per tick at 10 kHz, in tenths of %/ms (duty 0..2000). */
+const RAMP_BUILD_TENTHS_PER_COUNT = 5;
+
+/**
+ * The rate upstream's RAMP build ran for a stored `MAX_RAMP`, per regime.
+ *
+ * Mirrors upstream `main.c`: below 10 the raw value is the step, applied every
+ * 10th tick in every regime and not capped; from 10 up each regime takes
+ * `min(cap, floor(raw / 10))` counts every tick.
+ */
+export function rampBuildRates (raw: number): RampRates {
+    if (raw < 10) {
+        const tenths = (raw * RAMP_BUILD_TENTHS_PER_COUNT) / 10;
+        return { startup: tenths, lowRpm: tenths, highRpm: tenths };
+    }
+    const whole = Math.floor(raw / 10);
+    return {
+        startup: RAMP_BUILD_TENTHS_PER_COUNT * Math.min(RAMP_BUILD_CAPS.startup, whole),
+        lowRpm: RAMP_BUILD_TENTHS_PER_COUNT * Math.min(RAMP_BUILD_CAPS.lowRpm, whole),
+        highRpm: RAMP_BUILD_TENTHS_PER_COUNT * Math.min(RAMP_BUILD_CAPS.highRpm, whole)
+    };
+}
+
+/**
+ * The ARK32 value for a ramp stored by upstream's RAMP build: the slowest rate it
+ * ran, as for layout 3, rounded down to the 0.1 %/ms the page can hold. Anything
+ * from 1.0 up becomes 0.5 %/ms, the running cap; a stored 0.1 (which ran 0.05)
+ * becomes 0.1, the slowest ARK32 runs.
+ */
+export function migrateRampBuildRamp (raw: number): RampMigrationReport {
+    const flew = rampBuildRates(raw);
+    const slowest = Math.floor(Math.min(flew.startup, flew.lowRpm, flew.highRpm));
+    const to = Math.min(MAX_RAMP_RAW, Math.max(MIN_RAMP_RAW, slowest));
+    return { source: 'upstream-ramp-build', from: raw, to, flew };
+}
+
+/**
+ * `page` with a RAMP build's ramp converted, or null when this flash is not that
+ * move: an ESC running the RAMP build taking an image that runs the ramp
+ * exactly. Nothing else needs marking: the flash replaces the firmware name, so
+ * a second flash sees `ARK_4IN1` and leaves the converted value alone.
+ */
+export function planRampBuildMigration (page: Uint8Array, targetLayout: number | null, escFirmwareName: string | null): { page: Uint8Array, report: RampMigrationReport } | null {
+    // Upstream 2.18's page (layout 2) holds its firmware name where 2.19+ keeps the ramp, and
+    // ARK32 resets those bytes on a page below layout 3 anyway.
+    if (targetLayout === null || targetLayout < EXACT_RAMP_LAYOUT || escFirmwareName === null ||
+        boardLayoutOf(escFirmwareName) !== UPSTREAM_RAMP_BUILD_LAYOUT ||
+        (page[EepromLayout.LAYOUT_REVISION.offset] ?? 0) < SCALED_RAMP_LAYOUT) {
+        return null;
+    }
+    const report = migrateRampBuildRamp(page[EepromLayout.MAX_RAMP.offset] ?? 0);
+    const out = new Uint8Array(page);
+    out[EepromLayout.MAX_RAMP.offset] = report.to;
+    return { page: out, report };
+}
+
+/** `ARK_4IN1_RAMP` for `ARK_4IN1_RAMP_F051`: the firmware name less its MCU suffix. */
+export function boardLayoutOf (firmwareName: string): string {
+    return firmwareName.slice(0, firmwareName.lastIndexOf('_'));
 }
 
 /**
@@ -190,13 +267,18 @@ export function planRampMigration (
 
 /** `2.0` from raw `20`. */
 export function formatRampRaw (raw: number): string {
-    return (raw / 10).toFixed(1);
+    // Upstream's RAMP build ran some settings at 0.05 %/ms steps.
+    return (raw / 10).toFixed(Number.isInteger(raw) ? 1 : 2);
 }
 
 /** One line for logs and the CLI: `ramp 2.0 -> 1.0 %/ms (flew 1.0/1.0/1.0 on 6S)`. */
 export function describeRampMigration (report: RampMigrationReport): string {
     const flew = [report.flew.startup, report.flew.lowRpm, report.flew.highRpm].map(formatRampRaw);
     const ran = flew.every(rate => rate === flew[0]) ? flew[0] : flew.join('/');
+    if (report.source === 'upstream-ramp-build') {
+        return `ramp ${formatRampRaw(report.from)} -> ${formatRampRaw(report.to)} %/ms ` +
+            `(upstream's ARK_4IN1_RAMP build ran ${ran} %/ms; ARK32 runs the setting exactly)`;
+    }
     return `ramp ${formatRampRaw(report.from)} -> ${formatRampRaw(report.to)} %/ms ` +
         `(layout 3 ran ${ran} %/ms on ${report.cells}S at full charge; layout 4 runs the setting exactly)`;
 }

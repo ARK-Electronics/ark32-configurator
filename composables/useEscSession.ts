@@ -250,6 +250,16 @@ export const useEscSession = () => {
                         'parameter, which stays set, and reboots the flight controller.',
                     actions: [{ label: 'Set it up', click: () => setUpPx4(port, baudRate) }]
                 });
+            } else if (error instanceof SessionError && error.ardupilotMavlinkOnly) {
+                logStore.logError(message(error));
+                toast.add({
+                    id: `ardupilot-port-${Date.now()}`,
+                    title: 'This is ArduPilot\'s second USB port',
+                    color: 'orange',
+                    timeout: 0,
+                    description: 'ArduPilot boards show up as two serial ports with the same name, and only the ' +
+                        'first passes through to the ESCs. Press Port select and pick the other one.'
+                });
             } else if (error instanceof SessionError && error.reason === 'transport') {
                 surface('Error', error);
                 toast.add({

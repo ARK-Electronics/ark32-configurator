@@ -532,6 +532,24 @@ describe('Am32Session.connect on a port that only talks MAVLink', () => {
         });
     });
 
+    it('tells an ArduPilot board\'s second USB port apart from a held port', async () => {
+        // A real ArduPilot 4.7.3 heartbeat, captured on the second CDC port of an ARK FPV.
+        const AP_HEARTBEAT = Uint8Array.from([
+            0xFD, 0x09, 0x00, 0x00, 0x21, 0x01, 0x01, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x02, 0x03, 0x51, 0x03, 0x03, 0xF3, 0x57
+        ]);
+        const clock = new VirtualClock();
+        const transport = new ScriptedTransport(clock);
+        transport.respond = () => AP_HEARTBEAT;
+        const session = new Am32Session({ transport, clock });
+
+        await expect(drive(clock, session.connect())).rejects.toMatchObject({
+            reason: 'fc-detect',
+            ardupilotMavlinkOnly: true,
+            message: expect.stringMatching(/only the first passes through to the ESCs/) as unknown
+        });
+    });
+
     it('keeps the general message for silence', async () => {
         const clock = new VirtualClock();
         const transport = new ScriptedTransport(clock);
@@ -541,6 +559,7 @@ describe('Am32Session.connect on a port that only talks MAVLink', () => {
 
         expect(error).toBeInstanceOf(SessionError);
         expect((error as SessionError).px4UsbInMavlink).toBeUndefined();
+        expect((error as SessionError).ardupilotMavlinkOnly).toBeUndefined();
         expect((error as SessionError).message).toMatch(/no MSP reply/);
     });
 });

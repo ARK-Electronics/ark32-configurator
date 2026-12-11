@@ -641,7 +641,7 @@ const connectToDevice = async () => {
     // One call: the session opens the port, probes MSP immediately and only sits
     // out ArduPilot's MAVLink idle window if it has to. The unconditional 4.5 s
     // wait every connect used to pay was audit item H.
-    await escSession.connect(port, +baudrate.value);
+    await escSession.connect(port, +baudrate.value, () => requestSerialDevices().catch(() => undefined));
 };
 
 const disconnectFromDevice = async () => {

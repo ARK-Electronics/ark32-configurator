@@ -200,11 +200,13 @@ export const useEscSession = () => {
      * The session opens the transport itself, probes MSP immediately and only
      * waits out ArduPilot's MAVLink window if it has to -- the 4.5 s the app used
      * to pay on every connect, Betaflight included, was audit item **H**.
+     * `pickPort` opens the browser's port chooser, for the toast that sends the
+     * pilot to an ArduPilot board's other USB port.
      */
-    const connect = (port: SerialPort, baudRate: number): Promise<boolean> =>
-        exclusive('the connect', () => connectImpl(port, baudRate), () => false);
+    const connect = (port: SerialPort, baudRate: number, pickPort?: () => unknown): Promise<boolean> =>
+        exclusive('the connect', () => connectImpl(port, baudRate, pickPort), () => false);
 
-    const connectImpl = async (port: SerialPort, baudRate: number): Promise<boolean> => {
+    const connectImpl = async (port: SerialPort, baudRate: number, pickPort?: () => unknown): Promise<boolean> => {
         await disconnect({ quiet: true });
 
         const transport = new WebSerialTransport(port, {
@@ -258,7 +260,9 @@ export const useEscSession = () => {
                     color: 'orange',
                     timeout: 0,
                     description: 'ArduPilot boards show up as two serial ports with the same name, and only the ' +
-                        'first passes through to the ESCs. Press Port select and pick the other one.'
+                        'first passes through to the ESCs. Pick the other one, then Connect.',
+                    // The toast sits over the port controls, so the way out has to be on it.
+                    ...(pickPort ? { actions: [{ label: 'Pick another port', click: () => pickPort() }] } : {})
                 });
             } else if (error instanceof SessionError && error.reason === 'transport') {
                 surface('Error', error);

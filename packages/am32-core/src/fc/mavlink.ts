@@ -14,6 +14,7 @@ import type { Clock } from '../clock';
 import type { Transport } from '../transport';
 
 export const MAV_AUTOPILOT_PX4 = 12;
+export const MAV_AUTOPILOT_ARDUPILOTMEGA = 3;
 
 const MAVLINK2_STX = 0xFD;
 const MAVLINK1_STX = 0xFE;

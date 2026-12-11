@@ -36,7 +36,7 @@ import {
 import type { Link } from '../link/link';
 import { DEFAULT_TIMEOUT_POLICY, TimeoutPolicy } from '../link/timeout-policy';
 import { decodeBytes } from '../text';
-import { MAV_AUTOPILOT_PX4, findHeartbeat } from './mavlink';
+import { MAV_AUTOPILOT_ARDUPILOTMEGA, MAV_AUTOPILOT_PX4, findHeartbeat } from './mavlink';
 import { GENERIC_QUIRKS, quirksForFcVariantId, type FcQuirks } from './quirks';
 
 export interface FcApiVersion {
@@ -219,12 +219,26 @@ export class MspSession {
         }
 
         if (!api) {
-            if (findHeartbeat(this.link.recentlyReceived())?.autopilot === MAV_AUTOPILOT_PX4) {
+            const autopilot = findHeartbeat(this.link.recentlyReceived())?.autopilot;
+            if (autopilot === MAV_AUTOPILOT_PX4) {
                 throw new SessionError(
                     'fc-detect',
                     'this PX4 flight controller is talking MAVLink on USB, so it cannot hear the configurator. ' +
                     'Set it up for ESC passthrough (SYS_USB_AUTO=1, then a reboot) and connect again',
                     { px4UsbInMavlink: true }
+                );
+            }
+            // ArduPilot hands one port to the ESC passthrough, SERVO_BLH_PORT
+            // (SERIAL0, the first USB port, by default), and only when
+            // SERVO_BLH_AUTO or SERVO_BLH_MASK is set. Its boards enumerate two
+            // USB ports with one VID:PID, so the usual cause is the second one.
+            if (autopilot === MAV_AUTOPILOT_ARDUPILOTMEGA) {
+                throw new SessionError(
+                    'fc-detect',
+                    'this ArduPilot flight controller answers only MAVLink on this port. ArduPilot boards show ' +
+                    'two USB serial ports and only the first passes through to the ESCs, so try the other one. ' +
+                    'If that fails too, set SERVO_BLH_AUTO to 1 and reboot the flight controller',
+                    { ardupilotMavlinkOnly: true }
                 );
             }
             throw new SessionError(

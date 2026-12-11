@@ -67,11 +67,16 @@ export class SessionError extends Error {
      * which {@link Am32Session.setUpPx4Passthrough} fixes.
      */
     readonly px4UsbInMavlink?: boolean;
+    /**
+     * An `fc-detect` failure from an ArduPilot board that kept talking MAVLink
+     * through the idle window: its second USB port, or passthrough not enabled.
+     */
+    readonly ardupilotMavlinkOnly?: boolean;
 
     constructor (
         reason: SessionErrorReason,
         message: string,
-        options: { cause?: unknown, ack?: number, target?: number, px4UsbInMavlink?: boolean } = {}
+        options: { cause?: unknown, ack?: number, target?: number, px4UsbInMavlink?: boolean, ardupilotMavlinkOnly?: boolean } = {}
     ) {
         super(message, { cause: options.cause });
         this.name = 'SessionError';
@@ -79,6 +84,7 @@ export class SessionError extends Error {
         this.ack = options.ack;
         this.target = options.target;
         this.px4UsbInMavlink = options.px4UsbInMavlink;
+        this.ardupilotMavlinkOnly = options.ardupilotMavlinkOnly;
     }
 }
 

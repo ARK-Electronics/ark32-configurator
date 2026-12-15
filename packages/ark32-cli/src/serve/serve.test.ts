@@ -1,0 +1,214 @@
+/**
+ * `ark32-cli serve` end to end, in-process: a real HTTP server and real sockets, the
+ * simulated FC behind the bridge on the system clock, and a real `Am32Session`
+ * on a {@link WebSocketTransport} in front of it -- the browser's whole path
+ * except the browser.
+ */
+
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { WebSocket } from 'ws';
+import { createSystemClock } from 'am32-core/clock';
+import { bundledSchemaInfo } from 'am32-core/eeprom/schema-loader';
+import { flightControllerReleaseFrame } from 'am32-core/fc/release';
+import { Am32Session } from 'am32-core/session';
+import { createSimHarnessOn } from 'am32-sim/harness';
+import { BridgeError, WebSocketTransport, type WebSocketLike } from 'am32-ws';
+import type { BridgeStatus } from 'am32-ws/protocol';
+import { startServe, type RunningServe, type ServeConfig } from './index';
+
+const running: RunningServe[] = [];
+afterEach(async () => {
+    await Promise.all(running.splice(0).map(server => server.stop()));
+});
+
+function scratch (): string {
+    return mkdtempSync(join(tmpdir(), 'ark32-cli-serve-'));
+}
+
+async function serve (overrides: Partial<ServeConfig> = {}) {
+    const dir = scratch();
+    const hooks = join(dir, 'hooks.log');
+    const harness = createSimHarnessOn(createSystemClock(), { profile: 'betaflight', escCount: 4 });
+    const server = await startServe({
+        host: '127.0.0.1',
+        port: 0,
+        base: '/ark32-configurator/',
+        uiDir: null,
+        device: null,
+        sim: { transport: harness.transport, description: 'simulated betaflight' },
+        claimCommand: `echo claim >> ${hooks}`,
+        releaseCommand: `echo release >> ${hooks}`,
+        releaseAfterMs: 60_000,
+        firmware: { owner: 'ARK-Electronics', repo: 'ARK32', token: null },
+        loadSchema: () => Promise.resolve(bundledSchemaInfo()),
+        openPort: () => Promise.reject(new Error('no ports in this test')),
+        log: () => {},
+        ...overrides
+    });
+    running.push(server);
+    const url = new URL(server.url);
+    const socketUrl = `ws://${url.host}/ark32-configurator/ws`;
+    return {
+        server,
+        harness,
+        socketUrl,
+        http: (path: string, init?: RequestInit) => fetch(`http://${url.host}/ark32-configurator${path}`, init),
+        hooks: () => {
+            try {
+                return readFileSync(hooks, 'utf8').trim().split('\n').filter(Boolean);
+            } catch {
+                return [];
+            }
+        }
+    };
+}
+
+const transportTo = (url: string, headers?: Record<string, string>) => new WebSocketTransport({
+    url,
+    createSocket: socketUrl => new WebSocket(socketUrl, { headers }) as unknown as WebSocketLike
+});
+
+const status = async (rig: Awaited<ReturnType<typeof serve>>) => await (await rig.http('/api/bridge')).json() as BridgeStatus;
+
+const until = async (check: () => boolean | Promise<boolean>, ms = 3000) => {
+    const deadline = Date.now() + ms;
+    while (!(await check())) {
+        if (Date.now() > deadline) {
+            throw new Error('condition not met in time');
+        }
+        await new Promise(resolve => setTimeout(resolve, 20));
+    }
+};
+
+describe('ark32-cli serve', () => {
+    it('runs a whole session over the bridge: connect, passthrough, read every ESC', async () => {
+        const rig = await serve();
+        const session = new Am32Session({ transport: transportTo(rig.socketUrl), passthroughSettleMs: 0 });
+
+        const fc = await session.connect();
+        expect(fc.variant).toBe('betaflight');
+        expect(await session.enterPassthrough()).toBe(4);
+        const results = await session.enumerate();
+        expect(results.filter(r => r.ok)).toHaveLength(4);
+        expect((await status(rig)).connected).toBe(true);
+
+        await session.disconnect();
+        await until(async () => !(await status(rig)).connected);
+        expect(rig.hooks()).toEqual(['claim']);
+    }, 30_000);
+
+    it('ends every session with the release frame, even one the client abandoned', async () => {
+        const rig = await serve();
+        const transport = transportTo(rig.socketUrl);
+        await transport.open({ baudRate: 115200 });
+        // No disconnect, no exit: the tab was closed.
+        await transport.close();
+
+        const frame = [...flightControllerReleaseFrame()];
+        await until(() => rig.harness.transport.writes.some(write => write.length === frame.length && write.every((b, i) => b === frame[i])));
+        await until(() => !rig.harness.transport.isOpen);
+    });
+
+    it('keeps the claim after the socket closes, and gives it back on request', async () => {
+        const rig = await serve();
+        const transport = transportTo(rig.socketUrl);
+        await transport.open({ baudRate: 115200 });
+        await transport.close();
+
+        // The socket closes first; the release frame and the port close follow.
+        await until(async () => (await status(rig)).releaseAt !== null);
+        const lingering = await status(rig);
+        expect(lingering.connected).toBe(false);
+        expect(lingering.claimed).toBe(true);
+        expect(lingering.releaseAt).not.toBeNull();
+
+        const released = await rig.http('/api/bridge/release', { method: 'POST' });
+        expect(released.status).toBe(200);
+        expect(((await released.json()) as BridgeStatus).claimed).toBe(false);
+        expect(rig.hooks()).toEqual(['claim', 'release']);
+    });
+
+    it('releases by itself when no client returns', async () => {
+        const rig = await serve({ releaseAfterMs: 300 });
+        const transport = transportTo(rig.socketUrl);
+        await transport.open({ baudRate: 115200 });
+        await transport.close();
+
+        await until(() => rig.hooks().length === 2);
+        expect(rig.hooks()).toEqual(['claim', 'release']);
+    });
+
+    it('releases when the server stops', async () => {
+        const rig = await serve();
+        const transport = transportTo(rig.socketUrl);
+        await transport.open({ baudRate: 115200 });
+        await rig.server.stop();
+        running.splice(running.indexOf(rig.server), 1);
+        expect(rig.hooks()).toEqual(['claim', 'release']);
+    });
+
+    it('serves one client at a time', async () => {
+        const rig = await serve();
+        const first = transportTo(rig.socketUrl);
+        await first.open({ baudRate: 115200 });
+
+        const error = await transportTo(rig.socketUrl).open({ baudRate: 115200 }).catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(BridgeError);
+        expect((error as BridgeError).code).toBe('busy');
+
+        const refused = await rig.http('/api/bridge/release', { method: 'POST' });
+        expect(refused.status).toBe(409);
+        await first.close();
+    });
+
+    it('refuses a page from another origin, but not a non-browser client', async () => {
+        const rig = await serve();
+        const foreign = await transportTo(rig.socketUrl, { Origin: 'http://evil.example' }).open({ baudRate: 115200 }).catch((e: unknown) => e);
+        expect(foreign).toBeInstanceOf(BridgeError);
+        expect(rig.hooks()).toEqual([]);
+
+        const host = new URL(rig.socketUrl).host;
+        const same = transportTo(rig.socketUrl, { Origin: `http://${host}` });
+        await same.open({ baudRate: 115200 });
+        await same.close();
+
+        const release = await rig.http('/api/bridge/release', { method: 'POST', headers: { Origin: 'http://evil.example' } });
+        expect(release.status).toBe(403);
+    });
+
+    it('does not open the port when the claim fails', async () => {
+        const rig = await serve({ claimCommand: 'echo "the vehicle is armed" >&2; false' });
+        const error = await transportTo(rig.socketUrl).open({ baudRate: 115200 }).catch((e: unknown) => e);
+        expect(error).toMatchObject({ code: 'claim' });
+        expect((error as Error).message).toContain('the vehicle is armed');
+        expect(rig.harness.transport.isOpen).toBe(false);
+    });
+
+    it('says so when no device matches, after waiting for one to appear', async () => {
+        const dir = scratch();
+        const rig = await serve({ sim: null, device: { pattern: join(dir, '*ARK*-if00'), exclude: [] }, deviceWaitMs: 300 });
+        const error = await transportTo(rig.socketUrl).open({ baudRate: 115200 }).catch((e: unknown) => e);
+        expect(error).toMatchObject({ code: 'no-device' });
+    });
+
+    it('serves the UI under the base path, with the SPA shell for client routes', async () => {
+        const ui = scratch();
+        writeFileSync(join(ui, 'index.html'), 'index');
+        writeFileSync(join(ui, '200.html'), 'shell');
+        mkdirSync(join(ui, '_nuxt'));
+        writeFileSync(join(ui, '_nuxt', 'app.js'), 'js');
+        const rig = await serve({ uiDir: ui });
+
+        expect(await (await rig.http('/')).text()).toBe('index');
+        expect(await (await rig.http('/configurator')).text()).toBe('shell');
+        const asset = await rig.http('/_nuxt/app.js');
+        expect(asset.headers.get('cache-control')).toContain('immutable');
+        expect((await rig.http('/_nuxt/missing.js')).status).toBe(404);
+        expect((await rig.http('/api/nope')).status).toBe(404);
+        expect((await rig.http('/api/eeprom/ARK_4IN1_F051?version=3')).status).toBe(503);
+        expect(await (await rig.http('/api/sponsors')).json()).toEqual({ data: [] });
+    });
+});

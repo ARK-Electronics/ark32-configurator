@@ -12,6 +12,7 @@
     "verify": "yarn schema:check && nuxt prepare && yarn lint && yarn typecheck && yarn test",
     "test": "node scripts/gen-eeprom-layout.mjs && vitest run",
     "test:watch": "node scripts/gen-eeprom-layout.mjs && vitest",
+    "test:e2e": "playwright test -c tests/e2e/playwright.config.ts",
     "typecheck": "yarn typecheck:core && yarn typecheck:app",
     "typecheck:core": "node scripts/gen-eeprom-layout.mjs && tsc -p packages/am32-core/tsconfig.json --noEmit",
     "typecheck:app": "node scripts/gen-eeprom-layout.mjs && nuxt prepare && vue-tsc --noEmit",

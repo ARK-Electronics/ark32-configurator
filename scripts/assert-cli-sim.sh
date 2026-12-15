@@ -201,6 +201,38 @@ else
     fail 'a --sim run touched the serialport module'
 fi
 
+# ---- serve: the bridge, driven by the binary's own ws:// client ----------------
+#
+# The serve test suite runs in-process; this is the bundle: ws inlined into it,
+# the server's signal handling, and `-p ws://` in front of the same commands.
+
+echo
+echo "serve --sim, reached over ws://"
+SERVE_PORT=$(node -e "const s=require('net').createServer().listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")
+SERVE_LOG="$WORK/serve.log"
+"${RUN_ARK[@]}" --sim --fc betaflight serve --listen "127.0.0.1:$SERVE_PORT" \
+    --claim-cmd "echo claim >> $WORK/hooks.log" --release-cmd "echo release >> $WORK/hooks.log" > "$SERVE_LOG" 2>&1 &
+SERVE_PID=$!
+for _ in $(seq 50); do
+    curl -sf "http://127.0.0.1:$SERVE_PORT/ark32-configurator/api/health" > /dev/null && break
+    sleep 0.1
+done
+BRIDGE="ws://127.0.0.1:$SERVE_PORT/ark32-configurator/ws"
+check 0 'enumerate over the bridge' -- "${RUN_ARK[@]}" -p "$BRIDGE" enumerate
+check 0 'set over the bridge'       -- "${RUN_ARK[@]}" -p "$BRIDGE" set --esc 1 TIMING_ADVANCE=16
+if "${RUN_ARK[@]}" -p "$BRIDGE" get --esc 1 TIMING_ADVANCE 2>/dev/null | grep -q '16'; then
+    pass 'the setting survived the bridge'
+else
+    fail 'TIMING_ADVANCE did not read back as 16 over the bridge'
+fi
+if [ "$(tr '\n' ' ' < "$WORK/hooks.log")" = "claim release claim release claim release " ]; then
+    pass 'each command claimed the port and gave it back'
+else
+    fail "claim/release hooks ran as: $(tr '\n' ' ' < "$WORK/hooks.log")"
+fi
+kill -TERM "$SERVE_PID"
+if wait "$SERVE_PID"; then pass 'serve stops cleanly on SIGTERM'; else fail 'serve did not exit 0 on SIGTERM'; sed 's/^/          /' "$SERVE_LOG"; fi
+
 echo
 [ "$FAIL" -eq 0 ] || { echo "assert-cli-sim: FAILED"; exit 1; }
 echo "assert-cli-sim: all clear"

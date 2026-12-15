@@ -356,3 +356,54 @@ describe('parseArgs: the plan\'s own two done-when command lines', () => {
         expect(args.verify).toBe(true);
     });
 });
+
+describe('parseArgs: serve and emulate', () => {
+    it('parses the ARK-OS service line', () => {
+        const args = ok([
+            'serve', '--listen', '127.0.0.1:3006', '--device', '/dev/serial/by-id/*ARK*-if00',
+            '--exclude', '*_BL_*', '--exclude', '*-BL_*', '--claim-cmd', 'claim.sh', '--release-cmd', 'release.sh',
+            '--release-after', '90', '--ui', '/usr/lib/ark-os/ark32-configurator/ui'
+        ]);
+        expect(args.command).toBe('serve');
+        expect(args.serve).toMatchObject({
+            host: '127.0.0.1',
+            port: 3006,
+            base: '/ark32-configurator/',
+            device: '/dev/serial/by-id/*ARK*-if00',
+            exclude: ['*_BL_*', '*-BL_*'],
+            claim: 'claim.sh',
+            release: 'release.sh',
+            releaseAfterS: 90,
+            ui: '/usr/lib/ark-os/ark32-configurator/ui'
+        });
+    });
+
+    it('needs --device, or --sim instead of it', () => {
+        expect(why(['serve'])).toContain('serve needs --device');
+        expect(ok(['--sim', 'serve']).serve.device).toBeNull();
+        expect(why(['--sim', 'serve', '--device', '/dev/ttyACM0'])).toContain('--device does not apply');
+        expect(why(['-p', '/dev/ttyACM0', 'serve', '--device', '/dev/ttyACM0'])).toContain('not -p/--port');
+    });
+
+    it('checks --listen and --base', () => {
+        expect(why(['--sim', 'serve', '--listen', '3006'])).toContain('HOST:PORT');
+        expect(why(['--sim', 'serve', '--listen', 'h:70000'])).toContain('65535');
+        expect(ok(['--sim', 'serve', '--listen', '[::1]:3006']).serve.host).toBe('::1');
+        expect(ok(['--sim', 'serve', '--base', '/esc']).serve.base).toBe('/esc/');
+        expect(why(['--sim', 'serve', '--base', 'esc'])).toContain('must start with /');
+    });
+
+    it('keeps serve\'s flags to serve', () => {
+        expect(why(['-p', '/dev/ttyACM0', 'enumerate', '--device', 'x'])).toContain('enumerate does not take --device');
+    });
+
+    it('emulate needs --sim and --tty', () => {
+        expect(ok(['--sim', '--fc', 'betaflight', 'emulate', '--tty', '/tmp/sim']).serve.tty).toBe('/tmp/sim');
+        expect(why(['emulate', '--tty', '/tmp/sim'])).toContain('needs --sim');
+        expect(why(['--sim', 'emulate'])).toContain('needs --tty');
+    });
+
+    it('takes a bridge URL as the port for every other command', () => {
+        expect(ok(['-p', 'ws://pi6x.local/ark32-configurator/ws', 'enumerate']).globals.port).toBe('ws://pi6x.local/ark32-configurator/ws');
+    });
+});

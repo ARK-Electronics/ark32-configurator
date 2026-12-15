@@ -219,40 +219,56 @@ describe('ark32-cli serve', () => {
         expect(error).toMatchObject({ code: 'no-device' });
     });
 
-    it('hands a PX4 board back to MAVLink on SYS_USB_AUTO=2 before releasing', async () => {
+    const px4Rig = async () => {
         const dir = scratch();
         const device = join(dir, 'usb-ARK_ARK_Pi6X.x_0-if00');
         writeFileSync(device, '');
         const hooks = join(dir, 'hooks.log');
-        const opened: SniffingPx4[] = [];
+        const board = new FakePx4Board();
         const rig = await serve({
             sim: null,
             device: { pattern: join(dir, '*ARK*-if00'), exclude: [] },
             restoreMavlink: true,
             releaseCommand: `echo release >> ${hooks}`,
-            openPort: () => {
-                const port = new SniffingPx4();
-                opened.push(port);
-                return Promise.resolve(port);
-            }
+            openPort: () => Promise.resolve(board.open())
         });
-
-        const transport = transportTo(rig.socketUrl);
-        await transport.open({ baudRate: 115200 });
-        await transport.close();
-        const released = await rig.http('/api/bridge/release', { method: 'POST' });
-        expect(released.status).toBe(200);
-
-        await until(() => opened.length === 2 && opened[1]?.usbAuto === 2, 8000);
-        await until(() => {
+        const released = () => {
             try {
                 return readFileSync(hooks, 'utf8') === 'release\n';
             } catch {
                 return false;
             }
-        });
-        expect(opened[1]?.isOpen).toBe(false);
+        };
+        return { rig, board, released };
+    };
+
+    it('hands a PX4 board back to MAVLink on SYS_USB_AUTO=2 before releasing', async () => {
+        const { rig, board, released } = await px4Rig();
+        const transport = transportTo(rig.socketUrl);
+        await transport.open({ baudRate: 115200 });
+        await transport.close();
+        expect((await rig.http('/api/bridge/release', { method: 'POST' })).status).toBe(200);
+
+        await until(() => board.usbAuto === 2, 8000);
+        await until(released);
+        expect(board.ports).toHaveLength(2);
+        expect(board.ports.every(port => !port.isOpen)).toBe(true);
     }, 15_000);
+
+    it('so the next PX4 session meets MAVLink, and needs px4-setup again', async () => {
+        const { rig, board, released } = await px4Rig();
+        const first = transportTo(rig.socketUrl);
+        await first.open({ baudRate: 115200 });
+        await first.close();
+        await rig.http('/api/bridge/release', { method: 'POST' });
+        await until(released, 8000);
+        expect(board.talking).toBe(true);
+
+        const session = new Am32Session({ transport: transportTo(rig.socketUrl), passthroughSettleMs: 0 });
+        const error = await session.connect().catch((e: unknown) => e);
+        expect(error).toMatchObject({ px4UsbInMavlink: true });
+        await session.disconnect().catch(() => undefined);
+    }, 30_000);
 
     it('serves the UI under the base path, with the SPA shell for client routes', async () => {
         const ui = scratch();
@@ -273,16 +289,16 @@ describe('ark32-cli serve', () => {
     });
 });
 
-/**
- * A PX4 USB port after an ESC session's reboot, on SYS_USB_AUTO=1: silent until a
- * host sends a heartbeat, then MAVLink, echoing PARAM_SET. Real time.
- */
-class SniffingPx4 implements Transport {
+class Px4Port implements Transport {
     isOpen = true;
-    usbAuto = 1;
-    private talking = false;
     private timer: NodeJS.Timeout | null = null;
     private readonly listeners = new Set<(chunk: Uint8Array) => void>();
+
+    constructor (private readonly board: FakePx4Board) {
+        if (board.talking) {
+            this.beat();
+        }
+    }
 
     open (): Promise<void> {
         this.isOpen = true;
@@ -303,14 +319,13 @@ class SniffingPx4 implements Transport {
     }
 
     write (data: Uint8Array): Promise<void> {
-        if (data[0] === 0xFD && data[7] === 0 && !this.talking) {
-            this.talking = true;
-            const heartbeat = Uint8Array.from([0, 0, 0, 0, 2, 12, 0, 3, 3]);
-            this.timer = setInterval(() => this.emit(encodeMavlink2(0, heartbeat)), 200);
-        } else if (data[0] === 0xFD && data[7] === 23 && this.talking) {
-            this.usbAuto = new DataView(data.buffer, data.byteOffset + 10).getInt32(0, true);
+        if (data[0] === 0xFD && data[7] === 0 && !this.board.talking) {
+            this.board.talking = true;
+            this.beat();
+        } else if (data[0] === 0xFD && data[7] === 23 && this.board.talking) {
+            this.board.usbAuto = new DataView(data.buffer, data.byteOffset + 10).getInt32(0, true);
             const value = new Uint8Array(25);
-            new DataView(value.buffer).setInt32(0, this.usbAuto, true);
+            new DataView(value.buffer).setInt32(0, this.board.usbAuto, true);
             value[4] = 1;
             value.set(Array.from('SYS_USB_AUTO', c => c.charCodeAt(0)), 8);
             value[24] = 6;
@@ -319,9 +334,34 @@ class SniffingPx4 implements Transport {
         return Promise.resolve();
     }
 
+    private beat () {
+        const heartbeat = Uint8Array.from([0, 0, 0, 0, 2, 12, 0, 3, 3]);
+        this.timer = setInterval(() => this.emit(encodeMavlink2(0, heartbeat)), 200);
+    }
+
     private emit (bytes: Uint8Array) {
+        if (!this.isOpen) {
+            return;
+        }
         for (const listener of this.listeners) {
             listener(bytes);
         }
+    }
+}
+
+/**
+ * A PX4 board after an ESC session's reboot, on SYS_USB_AUTO=1: silent until a host
+ * sends a heartbeat, then MAVLink for the rest of the boot, echoing PARAM_SET and
+ * ignoring MSP. Each open is a new port on the same board. Real time.
+ */
+class FakePx4Board {
+    talking = false;
+    usbAuto = 1;
+    readonly ports: Px4Port[] = [];
+
+    open (): Px4Port {
+        const port = new Px4Port(this);
+        this.ports.push(port);
+        return port;
     }
 }

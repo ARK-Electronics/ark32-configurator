@@ -4,7 +4,7 @@
  * iframe with E2E_FRAME_PAGE. See `playwright.config.ts`.
  */
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type FrameLocator, type Page } from '@playwright/test';
 
 const ESCS = Number(process.env.E2E_ESCS ?? 4);
 const FRAME_PAGE = process.env.E2E_FRAME_PAGE;
@@ -24,6 +24,30 @@ async function open (page: Page) {
     }
     await page.goto('.');
     return page;
+}
+
+/**
+ * Press Connect until the session is up. On PX4 the first press is refused, since
+ * the board answers MAVLink on USB until "Set it up" sets SYS_USB_AUTO=1 and
+ * reboots it, and every session starts that way: the last one's release handed
+ * the board back to MAVLink.
+ */
+async function connect (app: Page | FrameLocator): Promise<void> {
+    const disconnect = app.getByRole('button', { name: 'Disconnect' });
+    await app.getByRole('button', { name: 'Connect' }).click();
+    const setUp = app.getByRole('button', { name: 'Set it up' });
+    await expect(disconnect.or(setUp)).toBeVisible({ timeout: 30_000 });
+    if (await disconnect.isVisible()) {
+        return;
+    }
+    await setUp.click();
+    await expect(app.getByText('PX4 set up for ESC passthrough').first()).toBeVisible({ timeout: 30_000 });
+    await expect(async () => {
+        if (!(await disconnect.isVisible())) {
+            await app.getByRole('button', { name: 'Connect' }).click({ timeout: 2000 }).catch(() => undefined);
+        }
+        await expect(disconnect).toBeVisible({ timeout: 15_000 });
+    }).toPass({ timeout: 90_000, intervals: [5000] });
 }
 
 async function status (page: Page): Promise<BridgeStatus> {
@@ -46,8 +70,7 @@ test('connects, reads every ESC, and gives the port back on Disconnect', async (
         await expect(page).toHaveURL(/\/configurator$/);
     }
 
-    await app.getByRole('button', { name: 'Connect' }).click();
-    await expect(app.getByRole('button', { name: 'Disconnect' })).toBeVisible({ timeout: 30_000 });
+    await connect(app);
 
     const during = await status(page);
     expect(during.connected).toBe(true);
@@ -70,8 +93,7 @@ test('connects, reads every ESC, and gives the port back on Disconnect', async (
 
 test('refuses a second browser while the first holds the flight controller', async ({ page, browser }) => {
     const first = await open(page);
-    await first.getByRole('button', { name: 'Connect' }).click();
-    await expect(first.getByRole('button', { name: 'Disconnect' })).toBeVisible({ timeout: 30_000 });
+    await connect(first);
 
     const other = await browser.newPage();
     try {

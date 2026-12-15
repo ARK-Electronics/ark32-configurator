@@ -55,7 +55,8 @@ export interface RunningServe {
 }
 
 const DEVICE_POLL_MS = 250;
-const DEFAULT_DEVICE_WAIT_MS = 5000;
+/** Covers a PX4 board's reboot after "Set it up", bootloader wait included. */
+const DEFAULT_DEVICE_WAIT_MS = 10_000;
 /**
  * PX4's `esc_4way` ends a session once the host's DTR has been low for 1 s, then
  * reboots; reopening the port sooner raises DTR again and keeps the session, and

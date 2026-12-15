@@ -34,7 +34,9 @@ export default defineNuxtConfig({
 
     typescript: {
         shim: false,
-        typeCheck: true
+        typeCheck: true,
+        // `yarn build:device` leaves a built UI and its own node_modules here.
+        tsConfig: { exclude: ['../packages/ark32-cli/dist'] }
     },
 
     nitro: {

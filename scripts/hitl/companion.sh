@@ -116,14 +116,19 @@ check_returned 'enumerate'
 
 echo
 echo "Settings round trip on ESC 1"
-if ark read --esc all -o "$WORK/before" > "$WORK/read.log" 2>&1; then pass 'read every ESC'; else fail 'read'; sed 's/^/          /' "$WORK/read.log"; fi
-TA="$(ark get --esc 1 TIMING_ADVANCE 2>/dev/null | awk '/TIMING_ADVANCE/ {print $2}')"
-NEW=$(( TA == 16 ? 15 : 16 ))
-ark set --esc 1 "TIMING_ADVANCE=$NEW" > "$WORK/set.log" 2>&1 && pass "set TIMING_ADVANCE $TA -> $NEW" || { fail 'set'; sed 's/^/          /' "$WORK/set.log"; }
-[ "$(ark get --esc 1 TIMING_ADVANCE 2>/dev/null | awk '/TIMING_ADVANCE/ {print $2}')" = "$NEW" ] && pass 'it reads back' || fail 'TIMING_ADVANCE did not read back'
-ark write --esc 1 -i "$WORK/before/esc-1.bin" > "$WORK/write.log" 2>&1 && pass 'wrote the original image back' || { fail 'restore'; sed 's/^/          /' "$WORK/write.log"; }
-ark read --esc 1 -o "$WORK/after" > /dev/null 2>&1
-if cmp -s "$WORK/before/esc-1.bin" "$WORK/after/esc-1.bin"; then pass 'ESC 1 is byte-identical to before'; else fail "ESC 1 differs: $(cmp -l "$WORK/before/esc-1.bin" "$WORK/after/esc-1.bin" | head -5 | tr '\n' ' ')"; fi
+# Nothing is changed without the image to restore it from.
+if ark read --esc all -o "$WORK/before" > "$WORK/read.log" 2>&1 && [ -s "$WORK/before/esc-1.bin" ]; then
+    pass 'read every ESC'
+    TA="$(ark get --esc 1 TIMING_ADVANCE 2>/dev/null | awk '/TIMING_ADVANCE/ {print $2}')"
+    NEW=$(( TA == 16 ? 15 : 16 ))
+    ark set --esc 1 "TIMING_ADVANCE=$NEW" > "$WORK/set.log" 2>&1 && pass "set TIMING_ADVANCE $TA -> $NEW" || { fail 'set'; sed 's/^/          /' "$WORK/set.log"; }
+    [ "$(ark get --esc 1 TIMING_ADVANCE 2>/dev/null | awk '/TIMING_ADVANCE/ {print $2}')" = "$NEW" ] && pass 'it reads back' || fail 'TIMING_ADVANCE did not read back'
+    ark write --esc 1 -i "$WORK/before/esc-1.bin" > "$WORK/write.log" 2>&1 && pass 'wrote the original image back' || { fail 'restore'; sed 's/^/          /' "$WORK/write.log"; }
+    ark read --esc 1 -o "$WORK/after" > /dev/null 2>&1
+    if cmp -s "$WORK/before/esc-1.bin" "$WORK/after/esc-1.bin"; then pass 'ESC 1 is byte-identical to before'; else fail "ESC 1 differs: $(cmp -l "$WORK/before/esc-1.bin" "$WORK/after/esc-1.bin" | head -5 | tr '\n' ' ')"; fi
+else
+    fail 'read, so the settings were left alone'; sed 's/^/          /' "$WORK/read.log"
+fi
 check_returned 'settings'
 
 if [ -n "$FLASH" ]; then

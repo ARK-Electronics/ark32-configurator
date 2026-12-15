@@ -1,0 +1,14 @@
+{
+    "name": "am32-ws",
+    "version": "0.0.0",
+    "private": true,
+    "type": "module",
+    "description": "WebSocket Transport for am32-core: a flight controller behind `ark32-cli serve`. Browser and Node.",
+    "exports": {
+        ".": "./src/index.ts",
+        "./*": "./src/*.ts"
+    },
+    "dependencies": {
+        "am32-core": "workspace:*"
+    }
+}

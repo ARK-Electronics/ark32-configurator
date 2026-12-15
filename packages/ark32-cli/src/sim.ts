@@ -23,8 +23,8 @@
  * USB link is fast enough. That is what the hardware checkpoints are for.
  */
 
-import { VirtualClock } from 'am32-core/clock';
-import { createSimHarness, type SimHarness } from 'am32-sim/harness';
+import { VirtualClock, createSystemClock, type Clock } from 'am32-core/clock';
+import { createSimHarness, createSimHarnessOn, type SimHarness } from 'am32-sim/harness';
 import type { FaultSpec, GlobalOptions } from './args';
 
 export interface SimRig {
@@ -61,6 +61,25 @@ export function createSimRig (globals: GlobalOptions): SimRig {
     };
 }
 
+/**
+ * The same rig on the system clock, for `serve --sim` and `emulate`.
+ *
+ * Their host is a session in a browser or another process, keeping real time
+ * with nothing to drive a virtual clock, so the simulator has to keep real time
+ * too. Everything else -- profiles, ESCs, faults -- is `createSimRig`'s.
+ */
+export function createRealtimeSimRig (globals: GlobalOptions): { harness: SimHarness<Clock>, description: string } {
+    const profile = globals.fc === 'betaflight' ? 'betaflight' : 'ardupilot';
+    const harness = createSimHarnessOn(createSystemClock(), { profile, escCount: globals.escs });
+    for (const fault of globals.faults) {
+        applyFault(harness, fault);
+    }
+    const faults = globals.faults.length > 0
+        ? `, faults: ${globals.faults.map(describeFault).join(' ')}`
+        : '';
+    return { harness, description: `simulated ${profile} with ${globals.escs} ESC(s), real time${faults}` };
+}
+
 const describeFault = (fault: FaultSpec): string =>
     `${fault.subject}=${fault.knob}${fault.value === true || fault.value === null ? '' : `:${String(fault.value)}`}`;
 
@@ -73,7 +92,7 @@ const describeFault = (fault: FaultSpec): string =>
  * than shrug, so a knob added to the parser and forgotten here fails loudly
  * instead of silently doing nothing.
  */
-function applyFault (harness: SimHarness, fault: FaultSpec): void {
+function applyFault (harness: SimHarness<Clock>, fault: FaultSpec): void {
     if (fault.scope === 'esc') {
         const esc = harness.escs[fault.target ?? -1];
         if (!esc) {

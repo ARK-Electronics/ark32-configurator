@@ -86,14 +86,18 @@ const common = {
     // Matches .nvmrc (v20.20.2), which is what CI builds with and the floor
     // `engines.node` declares.
     target: 'node20',
-    external: ['serialport'],
+    // ws loads these optional native speedups in a try/catch and works without them.
+    external: ['serialport', 'bufferutil', 'utf-8-validate'],
     minify: false,
     sourcemap: false,
     logLevel: 'warning',
     banner: { js: SHEBANG }
 };
 
-await build({ ...common, format: 'esm', outfile: join(outDir, 'ark32-cli.mjs') });
+// ws is CommonJS and requires Node builtins at load time; esbuild's ESM output
+// has no `require` to give it, so the ESM bundle gets one.
+const ESM_REQUIRE = "import { createRequire as __ark32CreateRequire } from 'node:module';\nconst require = __ark32CreateRequire(import.meta.url);\n";
+await build({ ...common, format: 'esm', outfile: join(outDir, 'ark32-cli.mjs'), banner: { js: `${SHEBANG}\n${ESM_REQUIRE}` } });
 await build({ ...common, format: 'cjs', outfile: join(outDir, 'ark32-cli.cjs') });
 
 for (const name of ['ark32-cli.mjs', 'ark32-cli.cjs']) {

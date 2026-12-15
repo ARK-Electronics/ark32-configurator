@@ -31,7 +31,7 @@
 </template>
 <script setup lang="ts">
 // const route = useRoute();
-const links = computed(() => [{
+const allLinks = [{
     label: 'ARK32',
     icon: 'i-heroicons-home',
     to: '/'
@@ -47,5 +47,10 @@ const links = computed(() => [{
     label: 'Downloads',
     icon: 'i-material-symbols-download-rounded',
     to: '/downloads'
-}]);
+}];
+const deviceBridge = useRuntimeConfig().public.deviceBridge === true;
+// On a companion computer the configurator is the whole app: the landing page,
+// downloads and sponsors belong to the hosted site.
+const links = computed(() => (deviceBridge ? allLinks.filter(link => link.to === '/configurator' || link.to === '/guide') : allLinks));
+
 </script>

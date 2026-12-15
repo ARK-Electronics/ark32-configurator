@@ -14,15 +14,18 @@
  * conclusion without a special case, and keeps the mapping in one table.
  */
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { WebSocket } from 'ws';
+import { WebSocketTransport, bridgeApiUrl, type WebSocketLike } from 'am32-ws';
 import { loadNodeSchema } from 'am32-node/eeprom-schema';
 import { SessionError, describeError } from 'am32-core/errors';
 import { DEFAULT_FIRMWARE_OWNER, DEFAULT_FIRMWARE_REPO } from 'am32-core/releases';
 import type { Transport } from 'am32-core/transport';
 import { listSerialPorts, openNodeTransport } from 'am32-node';
 import type { NodePortInfo } from 'am32-node/serialport-types';
-import type { CliEnv, OpenPortRequest } from './env';
+import { isBridgeUrl, type CliEnv, type EmulateRequest, type OpenPortRequest, type ServeRequest } from './env';
+import { startServe } from './serve';
 import { VERSION } from './version';
 
 /**
@@ -55,6 +58,89 @@ function pipeSafeWriter (stream: NodeJS.WriteStream): (text: string) => void {
     };
 }
 
+/** Resolves on the first SIGINT or SIGTERM: how systemd and a terminal both stop a daemon. */
+function untilStopped (): Promise<NodeJS.Signals> {
+    return new Promise((resolve) => {
+        const stop = (signal: NodeJS.Signals) => {
+            process.off('SIGINT', stop);
+            process.off('SIGTERM', stop);
+            resolve(signal);
+        };
+        process.on('SIGINT', stop);
+        process.on('SIGTERM', stop);
+    });
+}
+
+/**
+ * The `ui` directory shipped beside the binary: next to the single-file
+ * executable, or next to the bundle when run as `node ark32-cli.mjs`.
+ */
+async function defaultUiDir (): Promise<string | null> {
+    const candidates = [dirname(process.execPath), dirname(process.argv[1] ?? '')].map(dir => join(dir, 'ui'));
+    for (const dir of candidates) {
+        if (await access(join(dir, 'index.html')).then(() => true, () => false)) {
+            return dir;
+        }
+    }
+    return null;
+}
+
+const firmwareSource = () => ({
+    owner: process.env.GITHUB_FIRMWARE_OWNER || DEFAULT_FIRMWARE_OWNER,
+    repo: process.env.GITHUB_FIRMWARE_REPO || DEFAULT_FIRMWARE_REPO,
+    token: process.env.GITHUB_TOKEN || process.env.GH_TOKEN || null
+});
+
+async function serve (request: ServeRequest): Promise<void> {
+    const running = await startServe({
+        host: request.host,
+        port: request.port,
+        base: request.base,
+        uiDir: request.uiDir ?? await defaultUiDir(),
+        device: request.device,
+        sim: request.sim,
+        claimCommand: request.claimCommand,
+        releaseCommand: request.releaseCommand,
+        releaseAfterMs: request.releaseAfterMs,
+        firmware: firmwareSource(),
+        loadSchema: () => loadNodeSchema({ ...firmwareSource(), log: request.log }),
+        openPort: (path, baudRate, onError) => openNodeTransport({ path, baudRate, onError }),
+        log: request.log
+    });
+    const signal = await untilStopped();
+    request.log(`${signal}: stopping`);
+    await running.stop();
+}
+
+async function emulate (request: EmulateRequest): Promise<void> {
+    const port = await openNodeTransport({
+        path: request.tty,
+        baudRate: 115200,
+        onError: error => request.log(`${request.tty}: ${error.message}`)
+    });
+    let writes = Promise.resolve();
+    port.onData(chunk => request.endpoint.receive(chunk));
+    const off = request.endpoint.onTx((chunk) => {
+        writes = writes.then(() => port.write(chunk)).catch(error => request.log(`write: ${describeError(error)}`));
+    });
+    request.log(`playing ${request.description} on ${request.tty}`);
+    const signal = await untilStopped();
+    request.log(`${signal}: stopping`);
+    off();
+    await port.close();
+}
+
+async function releaseBridge (socketUrl: string): Promise<void> {
+    const response = await fetch(bridgeApiUrl(socketUrl, '/release'), {
+        method: 'POST',
+        signal: AbortSignal.timeout(10_000)
+    });
+    // 409: another client connected in the meantime, and the claim is now theirs.
+    if (!response.ok && response.status !== 409) {
+        throw new Error(`the bridge answered ${response.status}`);
+    }
+}
+
 export function createNodeEnv (): CliEnv {
     return {
         loadSchema: () => loadNodeSchema({
@@ -80,6 +166,16 @@ export function createNodeEnv (): CliEnv {
 
         openPort: async (request: OpenPortRequest): Promise<Transport> => {
             try {
+                if (isBridgeUrl(request.path)) {
+                    const transport = new WebSocketTransport({
+                        url: request.path,
+                        createSocket: url => new WebSocket(url) as unknown as WebSocketLike,
+                        onError: request.onError,
+                        log: request.log
+                    });
+                    await transport.open({ baudRate: request.baudRate });
+                    return transport;
+                }
                 return await openNodeTransport({
                     path: request.path,
                     baudRate: request.baudRate,
@@ -104,12 +200,12 @@ export function createNodeEnv (): CliEnv {
             return { status: response.status, body: await response.text() };
         },
 
-        firmware: {
-            owner: process.env.GITHUB_FIRMWARE_OWNER || DEFAULT_FIRMWARE_OWNER,
-            repo: process.env.GITHUB_FIRMWARE_REPO || DEFAULT_FIRMWARE_REPO,
-            token: process.env.GITHUB_TOKEN || process.env.GH_TOKEN || null
-        },
+        firmware: firmwareSource(),
 
-        version: VERSION
+        version: VERSION,
+
+        serve,
+        emulate,
+        releaseBridge
     };
 }

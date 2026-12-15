@@ -135,6 +135,10 @@
   </div>
 </template>
 <script setup lang="ts">
+// A companion computer serves the configurator alone; its landing page is the configurator.
+if (useRuntimeConfig().public.deviceBridge) {
+    await navigateTo('/configurator', { replace: true });
+}
 interface ImageSpinnerImage {
     path: string;
     url: string;

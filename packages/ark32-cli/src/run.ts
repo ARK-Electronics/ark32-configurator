@@ -32,7 +32,7 @@ import { TimeoutPolicy, type FcVariant } from 'am32-core/link/timeout-policy';
 import { Am32Session, type FcInfo } from 'am32-core/session';
 import type { Transport } from 'am32-core/transport';
 import { parseArgs, type GlobalOptions, type ParsedArgs } from './args';
-import type { CliEnv } from './env';
+import { isBridgeUrl, type CliEnv } from './env';
 import {
     EXIT_CONNECT,
     EXIT_OK,
@@ -41,7 +41,7 @@ import {
     type ExitCode
 } from './exit';
 import { Reporter, type CommandOutcome } from './report';
-import { createSimRig, driveVirtualClock } from './sim';
+import { createRealtimeSimRig, createSimRig, driveVirtualClock } from './sim';
 import { commandEnumerate, commandInfo } from './commands/info';
 import { commandPorts } from './commands/ports';
 import {
@@ -137,6 +137,12 @@ export async function run (argv: readonly string[], env: CliEnv): Promise<ExitCo
 }
 
 async function dispatch (args: ParsedArgs, env: CliEnv, reporter: Reporter): Promise<ExitCode> {
+    if (args.command === 'serve') {
+        return runServe(args, env);
+    }
+    if (args.command === 'emulate') {
+        return runEmulate(args, env);
+    }
     if (args.command === 'ports') {
         return reporter.finish('ports', await commandPorts(env, args.globals.sim));
     }
@@ -227,6 +233,45 @@ async function dispatch (args: ParsedArgs, env: CliEnv, reporter: Reporter): Pro
             throw new UsageError(`${String(args.command)} is not implemented`);
         }
     });
+}
+
+// ---- serve and emulate ------------------------------------------------------
+
+/** A daemon's log line: always printed, because a service has no `-v` to give. */
+const daemonLog = (env: CliEnv) => (message: string) => env.stderr(`${message}\n`);
+
+async function runServe (args: ParsedArgs, env: CliEnv): Promise<ExitCode> {
+    if (!env.serve) {
+        throw new UsageError('serve is not available in this build');
+    }
+    const sim = args.globals.sim ? createRealtimeSimRig(args.globals) : null;
+    await env.serve({
+        host: args.serve.host,
+        port: args.serve.port,
+        base: args.serve.base,
+        uiDir: args.serve.ui,
+        device: sim ? null : { pattern: args.serve.device as string, exclude: args.serve.exclude },
+        sim: sim ? { transport: sim.harness.transport, description: sim.description } : null,
+        claimCommand: args.serve.claim,
+        releaseCommand: args.serve.release,
+        releaseAfterMs: args.serve.releaseAfterS * 1000,
+        log: daemonLog(env)
+    });
+    return EXIT_OK;
+}
+
+async function runEmulate (args: ParsedArgs, env: CliEnv): Promise<ExitCode> {
+    if (!env.emulate) {
+        throw new UsageError('emulate is not available in this build');
+    }
+    const sim = createRealtimeSimRig(args.globals);
+    await env.emulate({
+        tty: args.serve.tty as string,
+        endpoint: sim.harness.fc,
+        description: sim.description,
+        log: daemonLog(env)
+    });
+    return EXIT_OK;
 }
 
 // ---- pre-flight validation -------------------------------------------------
@@ -414,6 +459,13 @@ async function withRig (
         await drive(() => session.disconnect()).catch((error: unknown) => {
             reporter.warn(`disconnect: ${describeError(error)}`);
         });
+        // A bridge keeps its claim on the device's port after the socket closes,
+        // for the PX4 reboot px4-setup starts; anything else is done with it.
+        if (!globals.sim && isBridgeUrl(globals.port) && args.command !== 'px4-setup' && env.releaseBridge) {
+            await env.releaseBridge(globals.port as string).catch((error: unknown) => {
+                reporter.warn(`releasing the bridge: ${describeError(error)}`);
+            });
+        }
     }
 }
 

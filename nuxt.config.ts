@@ -1,5 +1,13 @@
 import { fileURLToPath } from 'node:url';
 
+/**
+ * The copy `ark32-cli serve` ships to companion computers: `yarn generate:device`.
+ * Served under `/ark32-configurator/` (set through NUXT_APP_BASE_URL), offline more often than
+ * not, and talking to the flight controller through the bridge rather than Web
+ * Serial. Nothing here changes the hosted site's build.
+ */
+const deviceBuild = process.env.ARK32_DEVICE_BUILD === '1';
+
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
     // The protocol core is consumed straight from TypeScript source rather than
@@ -8,11 +16,12 @@ export default defineNuxtConfig({
     // workspace symlink as a prebuilt dependency.
     alias: {
         'am32-core': fileURLToPath(new URL('./packages/am32-core/src', import.meta.url)),
-        'am32-web': fileURLToPath(new URL('./packages/am32-web/src', import.meta.url))
+        'am32-web': fileURLToPath(new URL('./packages/am32-web/src', import.meta.url)),
+        'am32-ws': fileURLToPath(new URL('./packages/am32-ws/src', import.meta.url))
     },
 
     build: {
-        transpile: ['am32-core', 'am32-web']
+        transpile: ['am32-core', 'am32-web', 'am32-ws']
     },
 
     devtools: {
@@ -48,6 +57,9 @@ export default defineNuxtConfig({
     },
 
     runtimeConfig: {
+        public: {
+            deviceBridge: deviceBuild
+        },
         redis: { // Default values
             host: '',
             port: 6379
@@ -94,7 +106,14 @@ export default defineNuxtConfig({
         explicitImportsOnly: true
     },
 
+    // The device copy bundles the icons it uses: the icon API is on the internet,
+    // which a drone in a field is not.
+    ...(deviceBuild ? { icon: { clientBundle: { scan: true, sizeLimitKb: 0 } } } : {}),
+
     pwa: {
+        // A service worker would keep serving the old shell after an ARK-OS
+        // upgrade; a device's copy is already local.
+        disable: deviceBuild,
         registerType: 'autoUpdate',
         manifest: {
             id: '/',

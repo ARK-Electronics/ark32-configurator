@@ -130,6 +130,13 @@ export class Bridge {
             refuse(socket, 'claim', `could not take the flight controller's port: ${message}`, CLOSE_ERROR);
             return;
         }
+        if (client.closed) {
+            // The client left while the claim command ran. Teardown has already
+            // scheduled a release, but against a claim that did not exist yet, so
+            // nothing would ever give this one back.
+            this.options.claims.scheduleRelease();
+            return;
+        }
 
         let upstream: Upstream;
         try {

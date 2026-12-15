@@ -58,6 +58,8 @@ export interface ServeRequest {
     claimCommand: string | null
     releaseCommand: string | null
     releaseAfterMs: number
+    /** Hand the port back talking MAVLink, PX4 on `SYS_USB_AUTO=2`, before the release command. */
+    restoreMavlink: boolean
     log: (message: string) => void
 }
 

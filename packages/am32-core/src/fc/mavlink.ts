@@ -40,6 +40,8 @@ const PAYLOAD_BYTES: Record<number, number> = {
     [MSG_COMMAND_ACK]: 3
 };
 const MAV_PARAM_TYPE_INT32 = 6;
+const MAV_TYPE_GCS = 6;
+const MAV_AUTOPILOT_INVALID = 8;
 const MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN = 246;
 const MAV_RESULT_ACCEPTED = 0;
 /** This configurator's identity on the link: a ground station's system id, its own component. */
@@ -157,6 +159,15 @@ export function encodeRebootCommand (target: MavlinkHeartbeat, seq?: number): Ui
     return encodeMavlink2(MSG_COMMAND_LONG, payload, seq);
 }
 
+/** A ground station's heartbeat, which is what makes PX4's USB sniffer start MAVLink. */
+export function encodeGcsHeartbeat (seq?: number): Uint8Array {
+    const payload = new Uint8Array(PAYLOAD_BYTES[MSG_HEARTBEAT]!);
+    payload[4] = MAV_TYPE_GCS;
+    payload[5] = MAV_AUTOPILOT_INVALID;
+    payload[8] = 3;
+    return encodeMavlink2(MSG_HEARTBEAT, payload, seq);
+}
+
 function paramValue (frame: MavlinkFrame, name: string): number | null {
     if (frame.messageId !== MSG_PARAM_VALUE) {
         return null;
@@ -237,6 +248,86 @@ export async function setUpPx4UsbForPassthrough (transport: Transport, options: 
             await clock.sleep(1000);
         }
         throw new Error('the flight controller refused to reboot (is it armed?)');
+    } finally {
+        unsubscribe();
+    }
+}
+
+export interface UsbHandbackOptions {
+    clock: Clock;
+    log?: (message: string) => void;
+    /** How long to wait for the flight controller's first heartbeat. */
+    timeoutMs: number;
+}
+
+export interface UsbHandback {
+    /** The MAVLink autopilot that answered. */
+    autopilot: number;
+    /** True when a PX4 board's `SYS_USB_AUTO` was set back to 2. */
+    restored: boolean;
+}
+
+/**
+ * Leave the flight controller talking MAVLink on its USB port for whatever owns
+ * the port next, as a companion's MAVLink router does.
+ *
+ * {@link setUpPx4UsbForPassthrough} leaves a PX4 board on `SYS_USB_AUTO=1`, where
+ * it picks its USB protocol from the first bytes it hears after each boot. A
+ * router that only forwards, behind services that only answer, then never hears
+ * from it. So: send a ground station's heartbeat until the flight controller's
+ * own arrives (which also starts MAVLink on a sniffing PX4), and on PX4 set
+ * `SYS_USB_AUTO` back to 2, MAVLink always. Other autopilots need only the
+ * heartbeat exchange. Throws when nothing answers within `timeoutMs` or PX4 does
+ * not echo the parameter.
+ */
+export async function handBackUsbMavlink (transport: Transport, options: UsbHandbackOptions): Promise<UsbHandback> {
+    const { clock } = options;
+    const log = options.log ?? (() => {});
+    let received = new Uint8Array(0);
+    const unsubscribe = transport.onData((chunk) => {
+        const next = new Uint8Array(received.length + chunk.length);
+        next.set(received);
+        next.set(chunk, received.length);
+        received = next.length > 8192 ? next.slice(next.length - 8192) : next;
+    });
+    const waitFor = async <T>(what: () => T | null, ms: number): Promise<T | null> => {
+        const deadline = clock.now() + ms;
+        while (clock.now() < deadline) {
+            const found = what();
+            if (found !== null) {
+                return found;
+            }
+            await clock.sleep(50);
+        }
+        return what();
+    };
+    try {
+        const deadline = clock.now() + options.timeoutMs;
+        let heartbeat: MavlinkHeartbeat | null = null;
+        while (heartbeat === null && clock.now() < deadline) {
+            await transport.write(encodeGcsHeartbeat());
+            heartbeat = await waitFor(() => findHeartbeat(received), Math.min(500, Math.max(0, deadline - clock.now())));
+        }
+        if (!heartbeat) {
+            throw new Error(`no MAVLink heartbeat from the flight controller in ${Math.round(options.timeoutMs / 1000)} s`);
+        }
+        if (heartbeat.autopilot !== MAV_AUTOPILOT_PX4) {
+            log(`MAVLink autopilot ${heartbeat.autopilot} is talking MAVLink`);
+            return { autopilot: heartbeat.autopilot, restored: false };
+        }
+
+        const target = { ...heartbeat, component: 1 };
+        let echoed: number | null = null;
+        for (let attempt = 0; attempt < 3 && echoed === null; attempt++) {
+            received = new Uint8Array(0);
+            await transport.write(encodeParamSetInt32(target, 'SYS_USB_AUTO', 2));
+            echoed = await waitFor(() => parseMavlink(received).map(f => paramValue(f, 'SYS_USB_AUTO')).find(v => v !== null) ?? null, 1000);
+        }
+        if (echoed !== 2) {
+            throw new Error(echoed === null ? 'PX4 did not acknowledge SYS_USB_AUTO=2' : `SYS_USB_AUTO reads back ${echoed}`);
+        }
+        log('PX4 is talking MAVLink, and SYS_USB_AUTO is back to 2');
+        return { autopilot: heartbeat.autopilot, restored: true };
     } finally {
         unsubscribe();
     }

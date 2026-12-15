@@ -13,6 +13,8 @@
 import { exec } from 'node:child_process';
 import { access, readdir } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
+import { createSystemClock } from 'am32-core/clock';
+import { handBackUsbMavlink } from 'am32-core/fc/mavlink';
 import { RELEASE_SETTLE_MS, flightControllerReleaseFrame } from 'am32-core/fc/release';
 import type { LoadedSchema } from 'am32-core/eeprom/schema-loader';
 import type { Transport } from 'am32-core/transport';
@@ -36,6 +38,8 @@ export interface ServeConfig {
     claimCommand: string | null
     releaseCommand: string | null
     releaseAfterMs: number
+    /** See {@link handBack}. */
+    restoreMavlink: boolean
     firmware: FirmwareSource
     loadSchema: () => Promise<LoadedSchema>
     openPort: (path: string, baudRate: number, onError: (error: Error) => void) => Promise<Transport>
@@ -52,6 +56,14 @@ export interface RunningServe {
 
 const DEVICE_POLL_MS = 250;
 const DEFAULT_DEVICE_WAIT_MS = 5000;
+/**
+ * PX4's `esc_4way` ends a session once the host's DTR has been low for 1 s, then
+ * reboots; reopening the port sooner raises DTR again and keeps the session, and
+ * the motor outputs, stopped.
+ */
+const SESSION_END_QUIET_MS = 2500;
+/** A PX4 reboot, its bootloader's wait and its boot, with room to spare. */
+const HANDBACK_TIMEOUT_MS = 30_000;
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
@@ -68,12 +80,56 @@ export function runCommand (command: string): Promise<CommandResult> {
     });
 }
 
+/**
+ * Before the port goes back to the device's MAVLink router: open it once more and
+ * leave the flight controller talking MAVLink (`am32-core/fc/mavlink`
+ * `handBackUsbMavlink`). A PX4 session leaves the board on `SYS_USB_AUTO=1`, and
+ * a router that only forwards would never hear from it again, at this boot or the
+ * next. Retries across the reboot that ends a PX4 session; gives up after
+ * {@link HANDBACK_TIMEOUT_MS} and lets the release go ahead.
+ */
+async function handBack (config: ServeConfig): Promise<void> {
+    const spec = config.device as DevicePattern;
+    const clock = createSystemClock();
+    await sleep(SESSION_END_QUIET_MS);
+    const deadline = Date.now() + HANDBACK_TIMEOUT_MS;
+    let lastError = 'no flight controller port appeared';
+    while (Date.now() < deadline) {
+        const path = await resolveDevice(spec, deviceFs);
+        if (!path) {
+            await sleep(DEVICE_POLL_MS);
+            continue;
+        }
+        let transport: Transport | null = null;
+        try {
+            transport = await config.openPort(path, 115200, () => {});
+            const result = await handBackUsbMavlink(transport, {
+                clock,
+                log: message => config.log(`handback: ${message}`),
+                timeoutMs: Math.max(1000, deadline - Date.now())
+            });
+            config.log(result.restored
+                ? 'handback: PX4 is back on SYS_USB_AUTO=2'
+                : `handback: the flight controller (MAVLink autopilot ${result.autopilot}) is talking MAVLink`);
+            return;
+        } catch (error) {
+            // The port can vanish under us as a PX4 board reboots; try again.
+            lastError = error instanceof Error ? error.message : String(error);
+        } finally {
+            await transport?.close().catch(() => {});
+        }
+        await sleep(500);
+    }
+    config.log(`handback: gave up (${lastError}); releasing anyway`);
+}
+
 export async function startServe (config: ServeConfig): Promise<RunningServe> {
     const claims = new ClaimManager({
         claimCommand: config.claimCommand,
         releaseCommand: config.releaseCommand,
         releaseAfterMs: config.releaseAfterMs,
         runCommand,
+        beforeRelease: config.restoreMavlink && !config.sim ? () => handBack(config) : undefined,
         timers: { now: () => Date.now(), setTimeout: (cb, ms) => setTimeout(cb, ms), clearTimeout: handle => clearTimeout(handle as NodeJS.Timeout) },
         log: config.log
     });

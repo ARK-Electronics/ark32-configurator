@@ -20,9 +20,10 @@ describe('resolveDevice', () => {
         expect(resolved).toBe('/dev/serial/by-id/usb-ARK_ARK_FMU_v6X.x_0-if00');
     });
 
-    it('excludes ArduPilot\'s bootloader name too', async () => {
-        const byId = fs(['usb-ArduPilot_ARK_PI6X-BL_3A0025-if00']);
-        expect(await resolveDevice({ pattern: '/dev/serial/by-id/*ARK*-if00', exclude: ['*_BL_*', '*-BL_*'] }, byId)).toBeNull();
+    it('excludes ArduPilot\'s bootloader names too, secure ones included', async () => {
+        // chibios_hwdef.py appends -BL, or -Secure-BL-v10, to the product string.
+        const byId = fs(['usb-ArduPilot_ARK_PI6X-BL_3A0025-if00', 'usb-ArduPilot_ARK_PI6X-Secure-BL-v10_3A0025-if00']);
+        expect(await resolveDevice({ pattern: '/dev/serial/by-id/*ARK*-if00', exclude: ['*_BL_*', '*-BL_*', '*-BL-*'] }, byId)).toBeNull();
     });
 
     it('takes a literal path only when it exists', async () => {

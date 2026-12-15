@@ -63,7 +63,9 @@ test('connects, reads every ESC, and gives the port back on Disconnect', async (
 
     await app.getByRole('button', { name: 'Disconnect' }).click();
     await expect(app.getByRole('button', { name: 'Connect' })).toBeVisible({ timeout: 30_000 });
-    await expect.poll(async () => (await status(page)).claimed, { timeout: 15_000 }).toBe(false);
+    // On a device the release first hands the flight controller back to MAVLink,
+    // which on PX4 waits out a reboot.
+    await expect.poll(async () => (await status(page)).claimed, { timeout: 45_000 }).toBe(false);
 });
 
 test('refuses a second browser while the first holds the flight controller', async ({ page, browser }) => {

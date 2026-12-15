@@ -102,6 +102,7 @@ async function serve (request: ServeRequest): Promise<void> {
         claimCommand: request.claimCommand,
         releaseCommand: request.releaseCommand,
         releaseAfterMs: request.releaseAfterMs,
+        restoreMavlink: request.restoreMavlink,
         firmware: firmwareSource(),
         loadSchema: () => loadNodeSchema({ ...firmwareSource(), log: request.log }),
         openPort: (path, baudRate, onError) => openNodeTransport({ path, baudRate, onError }),

@@ -460,7 +460,9 @@ const bridgeNote = computed(() => {
         return `MAVLink on this device resumes in ${seconds} s.`;
     }
     if (status.claimed) {
-        return 'MAVLink on this device is paused.';
+        // Between the last client leaving and the release: on PX4 this waits out
+        // the reboot that ends the session, then sets SYS_USB_AUTO back to 2.
+        return 'MAVLink on this device resumes shortly.';
     }
     return 'Connecting pauses MAVLink on this device (ground stations lose the vehicle) until you disconnect.';
 });

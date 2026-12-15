@@ -58,11 +58,12 @@ wait_for() {
     return 1
 }
 
-# After a session: the router is back at once (the CLI releases the claim), and
-# the flight controller talks MAVLink to it again within a PX4 reboot's time.
+# After a session: the CLI releases the claim at once, and ARK-OS's service hands
+# the flight controller back to MAVLink first (waiting out a PX4 reboot and setting
+# SYS_USB_AUTO back to 2), so the router returns within ~35 s and hears it at once.
 check_returned() {
     local what="$1" start=$SECONDS
-    if wait_for router 10 active; then pass "$what: mavlink-router is back"; else fail "$what: mavlink-router is $(router)"; fi
+    if wait_for router 45 active; then pass "$what: mavlink-router is back ($((SECONDS - start)) s)"; else fail "$what: mavlink-router is $(router)"; fi
     if wait_for heard 60 True; then
         pass "$what: autopilot-manager hears the flight controller again ($((SECONDS - start)) s)"
     else

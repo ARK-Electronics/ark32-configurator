@@ -362,7 +362,7 @@ describe('parseArgs: serve and emulate', () => {
         const args = ok([
             'serve', '--listen', '127.0.0.1:3006', '--device', '/dev/serial/by-id/*ARK*-if00',
             '--exclude', '*_BL_*', '--exclude', '*-BL_*', '--claim-cmd', 'claim.sh', '--release-cmd', 'release.sh',
-            '--release-after', '90', '--ui', '/usr/lib/ark-os/ark32-configurator/ui'
+            '--release-after', '90', '--ui', '/usr/lib/ark-os/ark32-configurator/ui', '--restore-mavlink'
         ]);
         expect(args.command).toBe('serve');
         expect(args.serve).toMatchObject({
@@ -374,8 +374,10 @@ describe('parseArgs: serve and emulate', () => {
             claim: 'claim.sh',
             release: 'release.sh',
             releaseAfterS: 90,
-            ui: '/usr/lib/ark-os/ark32-configurator/ui'
+            ui: '/usr/lib/ark-os/ark32-configurator/ui',
+            restoreMavlink: true
         });
+        expect(ok(['--sim', 'serve']).serve.restoreMavlink).toBe(false);
     });
 
     it('needs --device, or --sim instead of it', () => {

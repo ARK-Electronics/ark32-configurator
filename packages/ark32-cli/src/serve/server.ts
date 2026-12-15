@@ -52,6 +52,8 @@ const TYPES: Record<string, string> = {
 
 const DEFAULT_PING_MS = 20_000;
 const RELEASE_WAIT_MS = 2000;
+/** A release that runs only its command answers within this; a hand-back does not wait. */
+const RELEASE_ANSWER_MS = 1000;
 
 export function stripBase (base: string, path: string): string {
     const prefix = base.replace(/\/$/, '');
@@ -144,8 +146,11 @@ export function createBridgeServer (options: ServerOptions): BridgeServer {
             }
             // The client that asks usually closed its socket a moment ago, and the
             // port is still being handed back; release after that, not instead.
+            // Answered before the release finishes: handing a PX4 board back to
+            // MAVLink waits out its reboot.
             await options.bridge.idle;
-            await options.claims.release();
+            const released = options.claims.release().catch((error: unknown) => options.log(`release failed: ${String(error)}`));
+            await Promise.race([released, new Promise(resolve => setTimeout(resolve, RELEASE_ANSWER_MS))]);
             json(response, 200, await options.status());
             return;
         }

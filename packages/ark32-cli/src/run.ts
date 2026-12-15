@@ -255,6 +255,7 @@ async function runServe (args: ParsedArgs, env: CliEnv): Promise<ExitCode> {
         claimCommand: args.serve.claim,
         releaseCommand: args.serve.release,
         releaseAfterMs: args.serve.releaseAfterS * 1000,
+        restoreMavlink: args.serve.restoreMavlink,
         log: daemonLog(env)
     });
     return EXIT_OK;

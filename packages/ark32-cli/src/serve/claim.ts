@@ -30,6 +30,8 @@ export interface ClaimOptions {
     releaseCommand: string | null
     releaseAfterMs: number
     runCommand: (command: string) => Promise<CommandResult>
+    /** Runs before the release command, still holding the claim. Must not throw. */
+    beforeRelease?: () => Promise<void>
     timers: ClaimTimers
     log: (message: string) => void
 }
@@ -103,6 +105,7 @@ export class ClaimManager {
             if (!this.claimed) {
                 return;
             }
+            await this.options.beforeRelease?.();
             this.claimed = false;
             const command = this.options.releaseCommand;
             if (command) {

@@ -63,6 +63,8 @@ export interface ServeArgs {
     releaseAfterS: number
     /** `emulate --tty`. */
     tty: string | null
+    /** `serve --restore-mavlink`. */
+    restoreMavlink: boolean
 }
 
 /**
@@ -193,7 +195,7 @@ const COMMAND_FLAGS: Record<CommandName, readonly string[]> = {
     flash: ['--esc', '--hex', '--release', '--no-verify', '--allow-mcu-mismatch', '--cells'],
     reset: ['--esc'],
     'px4-setup': [],
-    serve: ['--listen', '--base', '--ui', '--device', '--exclude', '--claim-cmd', '--release-cmd', '--release-after'],
+    serve: ['--listen', '--base', '--ui', '--device', '--exclude', '--claim-cmd', '--release-cmd', '--release-after', '--restore-mavlink'],
     emulate: ['--tty']
 };
 
@@ -312,6 +314,8 @@ Serve flags
       --release-cmd CMD    run when giving the port back
       --release-after S    keep the claim this long after the last client leaves
                            (default ${DEFAULT_RELEASE_AFTER_S})
+      --restore-mavlink    before releasing, get the FC talking MAVLink on the port
+                           again, and set a PX4 board's SYS_USB_AUTO back to 2
 
 Releases come from github.com/ARK-Electronics/ARK32; override with
 GITHUB_FIRMWARE_OWNER / GITHUB_FIRMWARE_REPO, and set GITHUB_TOKEN (or GH_TOKEN)
@@ -522,7 +526,8 @@ export function parseArgs (argv: readonly string[]): ParseResult {
         claim: null,
         release: null,
         releaseAfterS: DEFAULT_RELEASE_AFTER_S,
-        tty: null
+        tty: null,
+        restoreMavlink: false
     };
     const flagsUsed = new Set<string>();
 
@@ -703,6 +708,10 @@ export function parseArgs (argv: readonly string[]): ParseResult {
         case '--allow-mcu-mismatch':
             allowMcuMismatch = true;
             flagsUsed.add('--allow-mcu-mismatch');
+            continue;
+        case '--restore-mavlink':
+            serve.restoreMavlink = true;
+            flagsUsed.add('--restore-mavlink');
             continue;
         }
 

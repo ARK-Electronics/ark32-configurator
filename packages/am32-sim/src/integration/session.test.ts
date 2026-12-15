@@ -26,6 +26,7 @@ import { DEFAULT_TIMEOUT_POLICY } from 'am32-core/link/timeout-policy';
 import {
     FOUR_WAY_ACK,
     FOUR_WAY_COMMANDS,
+    FOUR_WAY_LOCAL_ESCAPE,
     encodeFourWayRequest,
     encodeFourWayResponse,
     isCompleteFourWayFrame,
@@ -281,6 +282,22 @@ describe('fault knob: fc.mavlinkIdleGate -- probe-then-wait, not wait-then-probe
         // would run out its 8000 ms budget and fail with `fc-detect`.
         expect(h.fc.counts.gatedBytes).toBeGreaterThan(0);
         expect(h.clock.now()).toBeLessThan(4000 + 2000);
+    });
+
+    it('flushes an ArduPilot that a stray slash left partway through a 4-way frame', async () => {
+        const h = rig({ profile: 'ardupilot', escCount: 4 });
+        // A '/' among MAVLink bytes it read before MAVLink parsing resumed, and
+        // a header asking for 256 parameters: every probe after it is a parameter.
+        h.fc.mavlinkIdleGate = 0;
+        h.fc.receive(Uint8Array.from([FOUR_WAY_LOCAL_ESCAPE, 0x01, 0x00, 0x00, 0x00]));
+        // Then the router talked to it and let the port go.
+        h.fc.mavlinkIdleGate = 4000;
+
+        const fc = await drive(h.clock, h.session.connect());
+
+        expect(fc.variant).toBe('ardupilot');
+        expect(fc.waitedForMavlinkWindow).toBe(true);
+        expect(h.fc.counts.badCrc).toBe(1);
     });
 
     it('pays nothing at all when the window is already open', async () => {

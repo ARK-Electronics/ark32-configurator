@@ -13,8 +13,10 @@ import { describe, expect, it } from 'vitest';
 import { VirtualClock } from '../clock';
 import { SessionError } from '../errors';
 import {
+    FOUR_WAY_ACK,
     FOUR_WAY_COMMANDS,
     FOUR_WAY_LOCAL_ESCAPE,
+    encodeFourWayResponse,
     parseFourWayRequest
 } from '../framing/fourway';
 import {
@@ -97,9 +99,16 @@ class ScriptedTransport implements Transport {
     /** Every 4-way command the host has sent, in order. */
     get fourWayCommands (): number[] {
         return this.writes
-            .filter(frame => frame[0] === FOUR_WAY_LOCAL_ESCAPE)
+            .map(fourWayFrame)
+            .filter(frame => frame !== null)
             .map(frame => parseFourWayRequest(frame).command);
     }
+}
+
+/** The 4-way frame in `request`, after the zeros an escape sends ahead of it, or null. */
+function fourWayFrame (request: Uint8Array): Uint8Array | null {
+    const start = request.findIndex(byte => byte !== 0);
+    return start >= 0 && request[start] === FOUR_WAY_LOCAL_ESCAPE ? request.subarray(start) : null;
 }
 
 /** A well-formed reply to whatever MSP command `request` carries. */
@@ -250,7 +259,7 @@ describe('MspSession.connect: probe first, wait only if you must (audit H)', () 
         // what a session that died mid-flash leaves behind.
         let escaped = false;
         h.transport.respond = (request) => {
-            if (request[0] === FOUR_WAY_LOCAL_ESCAPE) {
+            if (fourWayFrame(request)) {
                 escaped = true;
                 return null;
             }
@@ -276,6 +285,11 @@ describe('MspSession.connect: probe first, wait only if you must (audit H)', () 
                 // which rejects it. It is consumed and lost -- and it does NOT
                 // re-arm the window (GCS_Common.cpp:1974-1977).
                 return null;
+            }
+            if (fourWayFrame(request)) {
+                // The escape sent again once the window must be open: ArduPilot
+                // acknowledges the exit.
+                return encodeFourWayResponse(FOUR_WAY_COMMANDS.cmd_InterfaceExit, [0], FOUR_WAY_ACK.ACK_OK);
             }
             const reply = mspReplies(BETAFLIGHT_REPLIES)(request);
             if (reply && answeredAt === null) {

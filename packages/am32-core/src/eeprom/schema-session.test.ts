@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { SimEsc } from 'am32-sim/esc';
 import { createSimHarness } from 'am32-sim/harness';
-import { driveVirtualClock } from '../../../am32-cli/src/sim';
-import { parseAssignment, settingFields } from '../../../am32-cli/src/commands/settings';
+import { driveVirtualClock } from '../../../ark32-cli/src/sim';
+import { parseAssignment, settingFields } from '../../../ark32-cli/src/commands/settings';
 import { Am32Session } from '../session';
 import { BUNDLED_SCHEMA, validateSchema } from './schema';
 

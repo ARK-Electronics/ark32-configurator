@@ -2,7 +2,7 @@
  * One call to stand up a whole simulated rig: a virtual clock, an FC on a
  * profile, its ESCs, and an open {@link SimTransport} in front of them.
  *
- * Used by this package's tests, and by block 7's `ark32 --sim`, which is the
+ * Used by this package's tests, and by block 7's `ark32-cli --sim`, which is the
  * point: the CLI's simulator mode and the test suite must build the same object
  * graph, or `--sim` stops being a smoke test of anything real.
  *

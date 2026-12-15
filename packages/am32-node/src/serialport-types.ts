@@ -10,7 +10,7 @@
  *     `serialport-types.test.ts` asserts the first of those at compile time as
  *     well as at run time, so this interface cannot drift away from the package
  *     without a test going red.
- *  2. **`ark32 --sim` must not load a native module.** `serialport` is an N-API
+ *  2. **`ark32-cli --sim` must not load a native module.** `serialport` is an N-API
  *     addon; nothing that only talks to the simulator should need it to be
  *     installed, let alone loadable. Keeping the type structural means the only
  *     file that names the package is {@link import('./serialport-loader')}, which

@@ -658,7 +658,7 @@ describe('lifecycle', () => {
 
         await drive(h.clock, h.session.connect());
         await drive(h.clock, h.session.enterPassthrough());
-        // Address one channel only, the way `ark32 get --esc 2` does.
+        // Address one channel only, the way `ark32-cli get --esc 2` does.
         await drive(h.clock, h.session.readEsc(1));
 
         await drive(h.clock, h.session.disconnect());

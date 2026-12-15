@@ -1,5 +1,5 @@
 /**
- * `ark32 releases`, and the GitHub half of `ark32 flash --release`.
+ * `ark32-cli releases`, and the GitHub half of `ark32-cli flash --release`.
  *
  * The CLI asks `api.github.com` directly -- CORS constrains the browser and
  * nothing else (issue #3 section 4), so unlike the web app there is no proxy in
@@ -119,7 +119,7 @@ export async function downloadAsset (env: CliEnv, asset: ReleaseAsset): Promise<
     return response.body;
 }
 
-/** `ark32 releases` -- the catalog, newest first, as GitHub orders it. */
+/** `ark32-cli releases` -- the catalog, newest first, as GitHub orders it. */
 export async function commandReleases (env: CliEnv): Promise<CommandOutcome> {
     const releases = await fetchFirmwareReleases(env);
     const source = `${env.firmware.owner}/${env.firmware.repo}`;

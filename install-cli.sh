@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the ark32 CLI and put it on PATH (symlink into a bin directory).
+# Build ark32-cli and put it on PATH (symlink into a bin directory).
 # Peer of ./run.sh: that one is the web UI; this one is the headless CLI.
 #
 # Usage: ./install-cli.sh [--prefix DIR] [--uninstall] [--no-build]
@@ -30,13 +30,13 @@ while [[ $# -gt 0 ]]; do
       cat <<'EOF'
 Usage: ./install-cli.sh [--prefix DIR] [--uninstall] [--no-build]
 
-  Builds the ark32 CLI (esbuild bundle) and installs a symlink so `ark32`
+  Builds ark32-cli (esbuild bundle) and installs a symlink so `ark32-cli`
   is on your PATH. The bundle *is* required: unlike the Nuxt app, the CLI
   is shipped as a single file with am32-core / am32-node / am32-sim inlined.
   The only external runtime dep is the native `serialport` module, which
   stays resolved from this checkout's node_modules.
 
-  Default prefix: ~/.local  (binary → ~/.local/bin/ark32)
+  Default prefix: ~/.local  (binary → ~/.local/bin/ark32-cli)
 
   Options:
     --prefix DIR   Install under DIR/bin (default: ~/.local)
@@ -47,7 +47,7 @@ Usage: ./install-cli.sh [--prefix DIR] [--uninstall] [--no-build]
     PREFIX         Same as --prefix
 
   After install, re-run this script whenever you want a fresh bundle.
-  The symlink always points at packages/am32-cli/dist/ark32.mjs, so a
+  The symlink always points at packages/ark32-cli/dist/ark32-cli.mjs, so a
   plain `yarn build:cli` is enough between full installs.
 EOF
       exit 0
@@ -60,8 +60,8 @@ EOF
 done
 
 BIN_DIR="${PREFIX}/bin"
-TARGET="${BIN_DIR}/ark32"
-DIST="${ROOT}/packages/am32-cli/dist/ark32.mjs"
+TARGET="${BIN_DIR}/ark32-cli"
+DIST="${ROOT}/packages/ark32-cli/dist/ark32-cli.mjs"
 
 if [[ "$UNINSTALL" -eq 1 ]]; then
   if [[ -L "$TARGET" ]] || [[ -f "$TARGET" ]]; then
@@ -118,15 +118,23 @@ ln -s "$DIST" "$TARGET"
 
 echo "==> Installed ${TARGET} -> ${DIST}"
 
+# The command was called `ark32` before; a link left from then points at a bundle
+# that no longer exists.
+OLD="${BIN_DIR}/ark32"
+if [[ -L "$OLD" ]] && [[ "$(readlink "$OLD")" == "${ROOT}/"* ]]; then
+  rm -f "$OLD"
+  echo "==> Removed ${OLD}, the old name"
+fi
+
 # Smoke: the symlink works from outside the repo and --version matches the bundle.
 VERSION="$("$TARGET" --version 2>/dev/null || true)"
 if [[ -z "$VERSION" ]]; then
-  echo "Install link is present but \`ark32 --version\` failed." >&2
+  echo "Install link is present but \`ark32-cli --version\` failed." >&2
   exit 1
 fi
-echo "==> ark32 --version → ${VERSION}"
+echo "==> ark32-cli --version → ${VERSION}"
 
-if ! command -v ark32 >/dev/null 2>&1; then
+if ! command -v ark32-cli >/dev/null 2>&1; then
   echo ""
   echo "Note: ${BIN_DIR} is not on your PATH in this shell."
   echo "Add it, then open a new terminal (or source your profile):"
@@ -134,14 +142,14 @@ if ! command -v ark32 >/dev/null 2>&1; then
   if [[ -f "${HOME}/.bashrc" ]] && ! grep -qF "${BIN_DIR}" "${HOME}/.bashrc" 2>/dev/null; then
     echo "  # e.g. echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> ~/.bashrc"
   fi
-elif [[ "$(command -v ark32)" != "$TARGET" ]]; then
+elif [[ "$(command -v ark32-cli)" != "$TARGET" ]]; then
   echo ""
-  echo "Note: \`command -v ark32\` is $(command -v ark32), not ${TARGET}."
-  echo "Another ark32 is earlier on PATH; remove it or reorder PATH if this install should win."
+  echo "Note: \`command -v ark32-cli\` is $(command -v ark32-cli), not ${TARGET}."
+  echo "Another ark32-cli is earlier on PATH; remove it or reorder PATH if this install should win."
 else
-  echo "==> \`ark32\` is on PATH"
+  echo "==> \`ark32-cli\` is on PATH"
 fi
 
 echo ""
-echo "Try:  ark32 --sim --fc betaflight --escs 4 enumerate"
-echo "      ark32 ports"
+echo "Try:  ark32-cli --sim --fc betaflight --escs 4 enumerate"
+echo "      ark32-cli ports"

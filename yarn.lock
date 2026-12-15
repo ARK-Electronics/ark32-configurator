@@ -71,16 +71,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@ark/am32-cli@workspace:packages/am32-cli":
+"@ark/ark32-cli@workspace:packages/ark32-cli":
   version: 0.0.0-use.local
-  resolution: "@ark/am32-cli@workspace:packages/am32-cli"
+  resolution: "@ark/ark32-cli@workspace:packages/ark32-cli"
   dependencies:
     am32-core: "workspace:*"
     am32-node: "workspace:*"
     am32-sim: "workspace:*"
     serialport: "npm:^13.0.0"
   bin:
-    ark32: ./dist/ark32.mjs
+    ark32-cli: ./dist/ark32-cli.mjs
   languageName: unknown
   linkType: soft
 

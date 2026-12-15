@@ -4,7 +4,7 @@
  * Section 6 of issue #3 makes "bad arguments" a specified exit code, so every case
  * that should produce one is a behaviour with a test rather than whatever a parser
  * library happened to do. The parser is pure, so this file can be exhaustive: it is
- * the cheapest coverage in the block and it is what stops `ark32 flash --esc all`
+ * the cheapest coverage in the block and it is what stops `ark32-cli flash --esc all`
  * with a typo'd flag from silently flashing something.
  */
 
@@ -341,14 +341,14 @@ describe('parseArgs: required file arguments', () => {
 });
 
 describe('parseArgs: the plan\'s own two done-when command lines', () => {
-    it('parses `ark32 --sim enumerate --escs 4`', () => {
+    it('parses `ark32-cli --sim enumerate --escs 4`', () => {
         const args = ok(['--sim', 'enumerate', '--escs', '4']);
         expect(args.command).toBe('enumerate');
         expect(args.globals.sim).toBe(true);
         expect(args.globals.escs).toBe(4);
     });
 
-    it('parses `ark32 --sim write --esc all -i fixture.bin`', () => {
+    it('parses `ark32-cli --sim write --esc all -i fixture.bin`', () => {
         const args = ok(['--sim', 'write', '--esc', 'all', '-i', 'fixture.bin']);
         expect(args.command).toBe('write');
         expect(args.escs).toBe('all');

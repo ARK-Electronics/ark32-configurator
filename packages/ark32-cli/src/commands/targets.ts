@@ -6,7 +6,7 @@
  * per-channel operation -- `readEsc`, `writeSettings`, `applyDefaults`, `flash`,
  * `reset` -- throws, because a single-target call has nothing else it could do.
  * So the CLI is where "four ESCs, one of them dead" turns back into four results,
- * and it has to be, or `ark32 write --esc all` on a board with one bad channel
+ * and it has to be, or `ark32-cli write --esc all` on a board with one bad channel
  * would leave three ESCs in an unknown state and print one error.
  */
 

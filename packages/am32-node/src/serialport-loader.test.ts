@@ -1,7 +1,7 @@
 /**
  * The `serialport` loader's fallback chain and its failure message.
  *
- * The chain matters because `ark32` ships in two forms that resolve the module
+ * The chain matters because `ark32-cli` ships in two forms that resolve the module
  * differently (issue #3 section 6) and only one of them can be exercised here --
  * an npm install resolves the bare specifier, a standalone binary resolves a path
  * next to the executable. Both are covered with an injected importer, so the case
@@ -34,7 +34,7 @@ function fakeModule (ports: NodePortInfo[] = []) {
 
 describe('serialPortCandidates', () => {
     it('tries the bare specifier first', () => {
-        const [first] = serialPortCandidates('/opt/ark32/ark32');
+        const [first] = serialPortCandidates('/opt/ark32-cli/ark32-cli');
 
         // An npm install is the only case where the bare specifier is correct, and
         // preferring a path would silently pick up a stale copy sitting next to
@@ -43,10 +43,10 @@ describe('serialPortCandidates', () => {
     });
 
     it('then a copy beside the executable, as a file: URL', () => {
-        const candidates = serialPortCandidates('/opt/ark32/ark32');
+        const candidates = serialPortCandidates('/opt/ark32-cli/ark32-cli');
 
         expect(candidates).toHaveLength(2);
-        expect(candidates[1]).toBe('file:///opt/ark32/node_modules/serialport/dist/index.js');
+        expect(candidates[1]).toBe('file:///opt/ark32-cli/node_modules/serialport/dist/index.js');
     });
 });
 
@@ -68,7 +68,7 @@ describe('loadSerialPortModule', () => {
     it('falls through to the next candidate when one throws', async () => {
         const tried: string[] = [];
         const module = await loadSerialPortModule({
-            candidates: ['serialport', 'file:///opt/ark32/node_modules/serialport/dist/index.js'],
+            candidates: ['serialport', 'file:///opt/ark32-cli/node_modules/serialport/dist/index.js'],
             importModule: (specifier) => {
                 tried.push(specifier);
                 if (specifier === 'serialport') {
@@ -101,16 +101,16 @@ describe('loadSerialPortModule', () => {
 
     it('names every specifier it tried, and why each failed', async () => {
         const failure = await loadSerialPortModule({
-            candidates: ['serialport', 'file:///opt/ark32/node_modules/serialport/dist/index.js'],
+            candidates: ['serialport', 'file:///opt/ark32-cli/node_modules/serialport/dist/index.js'],
             importModule: specifier => Promise.reject(new Error(`no ${specifier}`)),
-            execPath: '/opt/ark32/ark32'
+            execPath: '/opt/ark32-cli/ark32-cli'
         }).catch((error: unknown) => error);
 
         expect(failure).toBeInstanceOf(SerialPortUnavailableError);
         const error = failure as SerialPortUnavailableError;
         expect(error.attempts.map(a => a.specifier)).toEqual([
             'serialport',
-            'file:///opt/ark32/node_modules/serialport/dist/index.js'
+            'file:///opt/ark32-cli/node_modules/serialport/dist/index.js'
         ]);
         expect(error.message).toContain(SERIALPORT_MISSING_HINT);
         expect(error.message).toContain('tried serialport: no serialport');
@@ -122,14 +122,14 @@ describe('loadSerialPortModule', () => {
     it('derives its candidates from execPath when none are given', async () => {
         const tried: string[] = [];
         await loadSerialPortModule({
-            execPath: '/opt/ark32/ark32',
+            execPath: '/opt/ark32-cli/ark32-cli',
             importModule: (specifier) => {
                 tried.push(specifier);
                 return Promise.reject(new Error('nope'));
             }
         }).catch(() => {});
 
-        expect(tried).toEqual(serialPortCandidates('/opt/ark32/ark32'));
+        expect(tried).toEqual(serialPortCandidates('/opt/ark32-cli/ark32-cli'));
     });
 });
 
@@ -146,7 +146,7 @@ describe('listSerialPorts', () => {
         });
 
         // Unfiltered on purpose: a CLI that hides the port the user is holding is
-        // worse than one that lists a few they do not want. `ark32 ports` prints
+        // worse than one that lists a few they do not want. `ark32-cli ports` prints
         // VID:PID so they can tell which is which.
         expect(listed).toEqual(ports);
     });

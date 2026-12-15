@@ -1,4 +1,4 @@
-# ark32
+# ark32-cli
 
 Headless configurator for [AM32](https://github.com/am32-firmware/AM32) ESCs behind
 a flight controller, over MSP and BLHeli 4-way passthrough.
@@ -12,7 +12,7 @@ point: a fix in one is a fix in both.
 ## Install
 
 ```sh
-npm i -g @ark/am32-cli
+npm i -g @ark/ark32-cli
 ```
 
 Node 20.11 or newer. `serialport` is the only runtime dependency and ships
@@ -26,22 +26,22 @@ machines with no Node.
 ## Use
 
 ```sh
-ark32 ports                                     # serial ports, with VID:PID
-ark32 -p /dev/ttyACM0 info                      # FC variant, API version, motors
-ark32 -p /dev/ttyACM0 enumerate                 # per-ESC status; partial-safe
-ark32 -p /dev/ttyACM0 read  --esc all -o backup # dump each ESC's settings image
-ark32 -p /dev/ttyACM0 write --esc all -i backup/esc-1.bin
-ark32 -p /dev/ttyACM0 get   --esc 1 TIMING_ADVANCE
-ark32 -p /dev/ttyACM0 set   --esc all TIMING_ADVANCE=16
-ark32 -p /dev/ttyACM0 defaults --esc all
-ark32 -p /dev/ttyACM0 flash --esc 1 --hex ARK32_ARK_4IN1_F051_3.0.3.hex
-ark32 -p /dev/ttyACM0 reset --esc all
+ark32-cli ports                                     # serial ports, with VID:PID
+ark32-cli -p /dev/ttyACM0 info                      # FC variant, API version, motors
+ark32-cli -p /dev/ttyACM0 enumerate                 # per-ESC status; partial-safe
+ark32-cli -p /dev/ttyACM0 read  --esc all -o backup # dump each ESC's settings image
+ark32-cli -p /dev/ttyACM0 write --esc all -i backup/esc-1.bin
+ark32-cli -p /dev/ttyACM0 get   --esc 1 TIMING_ADVANCE
+ark32-cli -p /dev/ttyACM0 set   --esc all TIMING_ADVANCE=16
+ark32-cli -p /dev/ttyACM0 defaults --esc all
+ark32-cli -p /dev/ttyACM0 flash --esc 1 --hex ARK32_ARK_4IN1_F051_3.0.3.hex
+ark32-cli -p /dev/ttyACM0 reset --esc all
 ```
 
 `--esc` is 1-based, as the ESCs are numbered everywhere else: `1`, `all`, or a list
 like `1,3`.
 
-`ark32 --help` is the full flag list.
+`ark32-cli --help` is the full flag list.
 
 ## EEPROM schema and raw values
 
@@ -67,9 +67,9 @@ Every command runs against a simulated flight controller and its ESCs, with no
 hardware:
 
 ```sh
-ark32 --sim enumerate --escs 4
-ark32 --sim --fc betaflight --escs 2 info
-ark32 --sim --fault esc3=unresponsive --json enumerate
+ark32-cli --sim enumerate --escs 4
+ark32-cli --sim --fc betaflight --escs 2 info
+ark32-cli --sim --fault esc3=unresponsive --json enumerate
 ```
 
 The simulator models both FC profiles (ArduPilot's 4 s MAVLink-idle handoff,
@@ -78,7 +78,7 @@ semantics and 19200-baud soft-serial timing. It is a peer of the real transports
 rather than a test mock, so `--sim` exercises the same session code a board does —
 which makes it useful for reproducing a reported failure, and for a CI smoke test.
 
-`--fault` injects one of eleven faults; `ark32 --help` lists them.
+`--fault` injects one of eleven faults; `ark32-cli --help` lists them.
 
 ## Scripting
 
@@ -86,7 +86,7 @@ which makes it useful for reproducing a reported failure, and for a CI smoke tes
 progress go to stderr.
 
 ```sh
-ark32 --sim --json enumerate | jq '.escs[] | select(.ok == false)'
+ark32-cli --sim --json enumerate | jq '.escs[] | select(.ok == false)'
 ```
 
 Exit codes:
@@ -102,13 +102,13 @@ Exit codes:
 
 PX4 answers the configurator over USB only when `SYS_USB_AUTO` is 1 (auto-detect,
 not PX4's default of 2) and nothing has spoken MAVLink on the port since it was
-plugged in. A connect that finds the port talking MAVLink says so; `ark32 -p PORT
+plugged in. A connect that finds the port talking MAVLink says so; `ark32-cli -p PORT
 px4-setup` sets the parameter over MAVLink, which stays set, and reboots the flight
 controller, as PX4's `Tools/esc_4way.py` does. Connect again once the port is back.
 
 ## What `write` does not write
 
-`ark32 write -i FILE` applies a settings image while preserving six fields the file
+`ark32-cli write -i FILE` applies a settings image while preserving six fields the file
 may contain: the boot byte, the layout revision, the bootloader version, the two
 firmware-version bytes and the CAN block. They are an ESC's identity and its
 firmware's own bookkeeping rather than tunables — applying one ESC's saved
@@ -118,7 +118,7 @@ sitting in its bootloader.
 
 Everything else in the file is applied, byte-preserving: bytes the layout does not
 name, and fields the ESC's layout revision excludes, are left exactly as the ESC had
-them. `ark32 set` writes any field you name explicitly, if the value is one the
+them. `ark32-cli set` writes any field you name explicitly, if the value is one the
 field takes at that ESC's layout and firmware; otherwise nothing is written to that
 ESC.
 

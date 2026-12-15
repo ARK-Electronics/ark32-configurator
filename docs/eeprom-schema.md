@@ -47,8 +47,8 @@ build entry point also generates them for direct release/prepack builds.
 corepack yarn typecheck
 corepack yarn test
 corepack yarn build:cli
-node packages/am32-cli/dist/ark32.mjs --sim get --esc 1
-node packages/am32-cli/dist/ark32.mjs --sim set --esc 1 MOTOR_KV=25
+node packages/ark32-cli/dist/ark32-cli.mjs --sim get --esc 1
+node packages/ark32-cli/dist/ark32-cli.mjs --sim set --esc 1 MOTOR_KV=25
 ```
 
 Tests cover runtime fetched aliases, mixed ESC versions, byte preservation,
@@ -109,7 +109,7 @@ firmware name does, so a settings file saved from one is applied as is.
 
 ## Reset defaults
 
-Apply defaults (app) and `ark32 defaults` write an ARK board's production
+Apply defaults (app) and `ark32-cli defaults` write an ARK board's production
 values, not AM32's generic ones: ARK32's `factory/<product>_eeprom_defaults.json`,
 copied into `packages/am32-core/src/eeprom/factory/` by
 `scripts/sync-factory-defaults.sh <ARK32 checkout> <tag>` and encoded through

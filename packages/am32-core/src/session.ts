@@ -2,7 +2,7 @@
  * `Am32Session` -- the one programmatic interface to a flight controller and
  * its ESCs.
  *
- * Everything above this line is a client: the Nuxt app (block 5) and the `ark32`
+ * Everything above this line is a client: the Nuxt app (block 5) and the `ark32-cli`
  * CLI (block 7) both drive it, so there is never a second protocol stack. Rules
  * the firmware imposes are enforced *here*, where a caller cannot get them
  * wrong, rather than documented in a comment a caller can skip:

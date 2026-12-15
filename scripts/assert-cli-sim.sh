@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 #
-# Gate for overhaul block 7 (issue #3): the `ark32` binary works against the
+# Gate for overhaul block 7 (issue #3): the `ark32-cli` binary works against the
 # simulator with no hardware, and its exit codes are the ones section 6 specifies.
 #
 # `yarn test` already covers all of this against `run()` in-process. This gate
 # exists because it covers something the test suite cannot: that the **built
-# binary** has it. Between `run()` and `ark32` sit the esbuild bundle, the shebang,
+# binary** has it. Between `run()` and `ark32-cli` sit the esbuild bundle, the shebang,
 # the `bin` link and the argv/exit-code plumbing in `main.ts` -- and a bundling
 # mistake (a dynamic import that did not survive, a workspace package that was not
 # inlined) breaks the binary while leaving a green test suite behind it.
@@ -18,9 +18,9 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 REPO="$PWD"
-ARK="$REPO/node_modules/.bin/ark32"
-FIXTURE="$REPO/packages/am32-cli/fixtures/fixture.bin"
-HEX="$REPO/packages/am32-cli/fixtures/firmware.hex"
+ARK="$REPO/node_modules/.bin/ark32-cli"
+FIXTURE="$REPO/packages/ark32-cli/fixtures/fixture.bin"
+HEX="$REPO/packages/ark32-cli/fixtures/firmware.hex"
 
 FAIL=0
 fail() { printf '  FAIL  %s\n' "$1"; FAIL=1; }
@@ -29,7 +29,7 @@ pass() { printf '  ok    %s\n' "$1"; }
 # ---- the packages exist (STATUS.json's own done-when command) ----------------
 
 echo "Packages"
-for dir in packages/am32-node packages/am32-cli; do
+for dir in packages/am32-node packages/ark32-cli; do
     if [ -d "$dir" ]; then pass "$dir"; else fail "$dir is missing"; fi
 done
 
@@ -47,18 +47,18 @@ else
     exit 1
 fi
 
-# Prefer the bin link, because that is what `npm i -g @ark/am32-cli` installs and
+# Prefer the bin link, because that is what `npm i -g @ark/ark32-cli` installs and
 # it exercises the shebang. Yarn only creates it once dist/ exists, though, so a
 # first-ever build has no link yet -- fall back to the bundle rather than fail on
 # an ordering detail that says nothing about the CLI.
 if [ -x "$ARK" ]; then
     RUN_ARK=("$ARK")
-    pass "running node_modules/.bin/ark32 (the bin link)"
-elif [ -f "$REPO/packages/am32-cli/dist/ark32.mjs" ]; then
-    RUN_ARK=(node "$REPO/packages/am32-cli/dist/ark32.mjs")
-    pass "running dist/ark32.mjs (no bin link yet -- run 'yarn install' to get one)"
+    pass "running node_modules/.bin/ark32-cli (the bin link)"
+elif [ -f "$REPO/packages/ark32-cli/dist/ark32-cli.mjs" ]; then
+    RUN_ARK=(node "$REPO/packages/ark32-cli/dist/ark32-cli.mjs")
+    pass "running dist/ark32-cli.mjs (no bin link yet -- run 'yarn install' to get one)"
 else
-    fail "neither node_modules/.bin/ark32 nor packages/am32-cli/dist/ark32.mjs exists"
+    fail "neither node_modules/.bin/ark32-cli nor packages/ark32-cli/dist/ark32-cli.mjs exists"
     echo
     echo "assert-cli-sim: FAILED"
     exit 1
@@ -90,8 +90,8 @@ check() {
 
 echo
 echo "The plan's done-when command lines"
-check 0 'ark32 --sim enumerate --escs 4' -- "${RUN_ARK[@]}" --sim enumerate --escs 4
-check 0 'ark32 --sim write --esc all -i fixture.bin' -- "${RUN_ARK[@]}" --sim write --esc all -i fixture.bin
+check 0 'ark32-cli --sim enumerate --escs 4' -- "${RUN_ARK[@]}" --sim enumerate --escs 4
+check 0 'ark32-cli --sim write --esc all -i fixture.bin' -- "${RUN_ARK[@]}" --sim write --esc all -i fixture.bin
 
 echo
 echo "The section 6 exit-code table"
@@ -183,9 +183,9 @@ FULL=$?
 PIPED=${PIPESTATUS[0]}
 if [ "$FULL" -eq 0 ] && [ "$PIPED" -eq 0 ]; then
     # Node turns a closed pipe into an EPIPE *write error*, not a signal, so
-    # `ark32 get | head` used to propagate out and exit 1 -- a partial failure
+    # `ark32-cli get | head` used to propagate out and exit 1 -- a partial failure
     # reported to a script under `set -o pipefail` for a pipeline that worked.
-    pass 'ark32 ... | head exits 0'
+    pass 'ark32-cli ... | head exits 0'
 else
     fail "expected 0 unpiped and 0 piped, got $FULL and $PIPED"
 fi

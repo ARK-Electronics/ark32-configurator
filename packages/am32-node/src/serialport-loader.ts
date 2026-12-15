@@ -1,7 +1,7 @@
 /**
  * The only file that names the `serialport` package.
  *
- * It is reached through a dynamic `import()` so that `ark32 --sim`, `ark32
+ * It is reached through a dynamic `import()` so that `ark32-cli --sim`, `ark32-cli
  * --help` and the whole test suite never load an N-API addon they have no use
  * for. That matters more than it sounds: a native module that fails to load
  * (wrong ABI, missing prebuild, a musl host) would otherwise make every command
@@ -67,8 +67,8 @@ function looksLikeTheModule (value: unknown): value is SerialPortModuleLike {
  * not have to know how this package is installed.
  */
 export const SERIALPORT_MISSING_HINT =
-    'ark32 needs the native `serialport` module to reach a real flight controller. ' +
-    'Install the CLI from npm (`npm i -g @ark/am32-cli`), or run against the ' +
+    'ark32-cli needs the native `serialport` module to reach a real flight controller. ' +
+    'Install the CLI from npm (`npm i -g @ark/ark32-cli`), or run against the ' +
     'simulator with `--sim`, which needs no hardware and no native module.';
 
 export class SerialPortUnavailableError extends Error {
@@ -119,7 +119,7 @@ export async function loadSerialPortModule (
  *
  * Unfiltered on purpose: the app's port picker filters on a vendor-ID allow-list
  * because a browser prompt has to, but a CLI that hides the port the user is
- * holding is worse than one that lists a few they do not want. `ark32 ports`
+ * holding is worse than one that lists a few they do not want. `ark32-cli ports`
  * prints VID:PID so they can tell.
  */
 export async function listSerialPorts (options: LoadSerialPortOptions = {}): Promise<NodePortInfo[]> {

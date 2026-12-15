@@ -417,7 +417,7 @@ import { NO_DEVICE } from '~/stores/serial';
  * Everything this component used to do on the wire -- MSP framing, the 4-way
  * retry loop, the 4.5 s ArduPilot wait, the enumerate loop, the flash page walk --
  * now lives in `Am32Session` and is reached through `useEscSession`. That is
- * block 5 of issue #3: the app becomes a thin client so the `ark32` CLI can drive
+ * block 5 of issue #3: the app becomes a thin client so the `ark32-cli` can drive
  * the same code. If you find yourself needing a protocol constant or a
  * millisecond number in this file, it belongs in `packages/am32-core`.
  */
@@ -576,7 +576,7 @@ watchEffect(() => {
         // Matched on the asset-name prefix, not on a name rebuilt from the
         // tag: the rolling `nightly` prerelease carries version-named assets
         // (`ARK32_ARK_4IN1_F051_3.0.3.hex`), so tag-derived exact names come
-        // out as NOT FOUND for every board. Shared with `ark32 flash
+        // out as NOT FOUND for every board. Shared with `ark32-cli flash
         // --release` via am32-core/releases.
         const fileName = escStore.firstValidEscData?.data.meta.am32.fileName;
         const match = fileName

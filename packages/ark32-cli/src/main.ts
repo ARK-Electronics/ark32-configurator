@@ -1,5 +1,5 @@
 /**
- * The `ark32` entry point.
+ * The `ark32-cli` entry point.
  *
  * Everything it does is turn a process into arguments and an exit code. No
  * `.then()`-free top-level await, deliberately: the single-file binaries are
@@ -18,7 +18,7 @@ run(process.argv.slice(2), createNodeEnv()).then(
         // Nothing should reach here -- `run` maps every failure to an exit code --
         // so if it does, it is a bug in this CLI rather than a protocol failure.
         // Exit 1 keeps it out of the two codes that make a specific claim.
-        process.stderr.write(`ark32: internal error: ${error instanceof Error ? error.stack ?? error.message : String(error)}\n`);
+        process.stderr.write(`ark32-cli: internal error: ${error instanceof Error ? error.stack ?? error.message : String(error)}\n`);
         process.exitCode = 1;
     }
 );

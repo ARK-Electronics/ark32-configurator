@@ -26,12 +26,12 @@ import type { CliEnv, OpenPortRequest } from './env';
 import { VERSION } from './version';
 
 /**
- * A writer that survives `ark32 ports | head`.
+ * A writer that survives `ark32-cli ports | head`.
  *
  * Node does not die on SIGPIPE the way a C program does -- it turns the closed
  * pipe into an `EPIPE` write error instead. Unhandled, that propagates out of
  * `reporter.finish`, is caught by `run`'s catch-all and becomes **exit 1**: so
- * `ark32 get --esc 1 | head` would report a partial failure to a script under
+ * `ark32-cli get --esc 1 | head` would report a partial failure to a script under
  * `set -o pipefail`, for a pipeline that did exactly what was asked.
  *
  * Once the far end is gone there is nowhere to report anything, so a broken stream

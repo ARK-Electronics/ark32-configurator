@@ -11,7 +11,7 @@ run.
 |---|---|---|
 | Unit + property | `yarn test` | every push |
 | Integration against the simulator | `yarn test` (same suite) | every push |
-| The built `ark32` binary against the simulator | `bash scripts/assert-cli-sim.sh` | every push |
+| The built `ark32-cli` binary against the simulator | `bash scripts/assert-cli-sim.sh` | every push |
 | Hardware checkpoints | by hand, with a board plugged in | at the two fixed checkpoints below |
 
 `yarn verify` — `lint && typecheck:core && typecheck:app && test` — is the gate.
@@ -94,25 +94,25 @@ the block-3 and block-4 handoff notes (git history). Do that before believing
 a new guard; block 3 found one that was unreachable and block 4 removed another
 for the same reason.
 
-## The `ark32` CLI
+## `ark32-cli`
 
-`ark32 --sim` runs any command against the same simulated rig the test suite uses
+`ark32-cli --sim` runs any command against the same simulated rig the test suite uses
 — `createSimHarness`, one object graph, no second protocol stack. It is the third
 layer in the table above, and it is useful three ways:
 
 ```sh
-yarn build:cli                                  # dist/ark32.mjs, then yarn install once
-ark32 --sim enumerate --escs 4                  # a smoke test CI runs on every push
-ark32 --sim --fault esc3=unresponsive --json enumerate   # reproduce a reported failure
-ark32 --sim --fc betaflight --escs 2 -v info    # watch the session's own log lines
+yarn build:cli                                  # dist/ark32-cli.mjs, then yarn install once
+ark32-cli --sim enumerate --escs 4                  # a smoke test CI runs on every push
+ark32-cli --sim --fault esc3=unresponsive --json enumerate   # reproduce a reported failure
+ark32-cli --sim --fc betaflight --escs 2 -v info    # watch the session's own log lines
 ```
 
-`--fault` reaches eleven of the twelve knobs in the table above; `ark32 --help`
+`--fault` reaches eleven of the twelve knobs in the table above; `ark32-cli --help`
 lists the specs. `escN` is 1-based, exactly as `--esc` is. The twelfth,
 `esc[n].canBlock`, is deliberately not a flag: it sets an ESC's CAN identity rather
-than injecting a fault, and `ark32 set --esc N CAN_SETTINGS=...` is the CLI's way to
+than injecting a fault, and `ark32-cli set --esc N CAN_SETTINGS=...` is the CLI's way to
 change those bytes. Each of the eleven has a test in
-`packages/am32-cli/src/run.test.ts` that asserts an observable consequence, not just
+`packages/ark32-cli/src/run.test.ts` that asserts an observable consequence, not just
 that the spec parsed -- eight of them were reaching `applyFault` and nothing beyond
 it until a fresh-context review of block 7 pointed it out.
 
@@ -126,7 +126,7 @@ It cannot tell you a real USB link is fast enough.** That is what the hardware
 checkpoints are for.
 
 `scripts/assert-cli-sim.sh` covers what `yarn test`
-cannot: `yarn test` drives `run()` in-process, and between that and `ark32` sit
+cannot: `yarn test` drives `run()` in-process, and between that and `ark32-cli` sit
 the esbuild bundle, the shebang, the `bin` link and `main.ts`'s argv plumbing — a
 bundling mistake breaks the binary and leaves the suite green. It also pins the
 whole section 6 exit-code table and the rule that `--json` puts exactly one object
@@ -134,7 +134,7 @@ on stdout even under `-v`.
 
 One division of labour worth knowing before adding to it: the gate checks *exit
 codes*, so it cannot tell an unknown flag from an unexpected positional argument —
-both are exit 3. The parser's reasoning is `packages/am32-cli/src/args.test.ts`'s
+both are exit 3. The parser's reasoning is `packages/ark32-cli/src/args.test.ts`'s
 job, and it asserts on the messages. A mutation that removed the unknown-flag
 guard left the gate green and that unit test red.
 
@@ -152,14 +152,14 @@ and doing both is worth the extra minutes because they exercise different client
 code over identical protocol code:
 
 ```sh
-ark32 ports                                     # find the FC
-ark32 -p /dev/ttyACM0 -v enumerate              # checkpoint 1
-ark32 -p /dev/ttyACM0 read --esc all -o before  # checkpoint 2, step 1
-ark32 -p /dev/ttyACM0 set --esc 1 TIMING_ADVANCE=16
+ark32-cli ports                                     # find the FC
+ark32-cli -p /dev/ttyACM0 -v enumerate              # checkpoint 1
+ark32-cli -p /dev/ttyACM0 read --esc all -o before  # checkpoint 2, step 1
+ark32-cli -p /dev/ttyACM0 set --esc 1 TIMING_ADVANCE=16
 #   power-cycle the board here
-ark32 -p /dev/ttyACM0 read --esc all -o after
+ark32-cli -p /dev/ttyACM0 read --esc all -o after
 cmp before/esc-1.bin after/esc-1.bin            # only byte 0x17 may differ
-ark32 -p /dev/ttyACM0 -v flash --esc 1 --hex ARK32_ARK_4IN1_F051_3.0.3.hex
+ark32-cli -p /dev/ttyACM0 -v flash --esc 1 --hex ARK32_ARK_4IN1_F051_3.0.3.hex
 ```
 
 `cmp` on the two dumps is a stronger form of the CAN-block check than reading the
@@ -190,7 +190,7 @@ Two consequences worth planning around:
 **Status: outstanding.** Blocks 1a, 1b, 2, 3, 4, 5, 6 and 7 have all landed
 without it.
 
-Block 7 adds one thing to this checkpoint that nothing else can cover: **`ark32`
+Block 7 adds one thing to this checkpoint that nothing else can cover: **`ark32-cli`
 is the first code in the repo to open a serial port through
 `am32-node`** — a transport that has never moved a byte over real silicon. Its one
 behavioural difference from the Web Serial transport is that `write` also drains
@@ -198,7 +198,7 @@ behavioural difference from the Web Serial transport is that `write` also drains
 that they are queued. If a hardware run sees timeouts the browser does not, that
 is the first thing to doubt: it is one `await` in
 `packages/am32-node/src/node-serial-transport.ts` and its cost is real serial time.
-`ark32 -v` prints every session log line, so compare it against the browser's log
+`ark32-cli -v` prints every session log line, so compare it against the browser's log
 panel on the same board.
 
 Rig: an ARK FPV with 4 ESCs, and separately a Betaflight board. Close Mission
@@ -256,18 +256,18 @@ anything ran on hardware:
 
 Block 7 adds one step and one warning.
 
-**The step:** run the round-trip through `ark32` as well as through the UI, using
+**The step:** run the round-trip through `ark32-cli` as well as through the UI, using
 `cmp` on two `read --esc all -o DIR` dumps as described under "Hardware
 checkpoints" above. That is a stronger check than reading the CAN fields off the
 screen, because it names every byte that moved.
 
-**The warning:** `ark32 write --esc all -i FILE` preserves six fields the file
+**The warning:** `ark32-cli write --esc all -i FILE` preserves six fields the file
 carries — the boot byte, the layout revision, the bootloader version, the two
 firmware-version bytes and the CAN block — where the *web app's* "apply config
 file" preserves only the CAN block. So a round-trip through the CLI and a
 round-trip through the UI are **not** byte-identical if the file's identity bytes
 differ from the ESC's. The CLI's behaviour is the safer one and the reasoning is in
-`packages/am32-cli/src/commands/settings.ts`; the divergence is an app-side
+`packages/ark32-cli/src/commands/settings.ts`; the divergence is an app-side
 hazard worth closing.
 
 What block 6 changed, so this checkpoint knows what it is looking at:

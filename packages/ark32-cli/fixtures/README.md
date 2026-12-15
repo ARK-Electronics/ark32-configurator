@@ -3,11 +3,11 @@
 The 192-byte settings image issue #3's block-7 done-when names:
 
 ```
-ark32 --sim write --esc all -i fixture.bin
+ark32-cli --sim write --esc all -i fixture.bin
 ```
 
 `scripts/assert-cli-sim.sh` copies it into a temporary directory so that command
-runs verbatim, and `packages/am32-cli/src/run.test.ts` reads it from here.
+runs verbatim, and `packages/ark32-cli/src/run.test.ts` reads it from here.
 
 It is not arbitrary. Every byte below is planted so that the command is a real
 test of what `write` does and does not touch, rather than a smoke test that
@@ -27,9 +27,9 @@ is the key.
 | 0xB0–0xB7 | `CAN_SETTINGS` (live bytes) | `99 7 0 2 0 10 0 0` | Deliberately *not* the simulated ESC's `32 1 1 10 1 200 0 1`. Per-ESC identity: applying one file to four channels would give an ARK DroneCAN board four ESCs with the same node ID. Also carries a `can_node` of `0x63` and a `filter_hz` of `0x0A`, neither of which is the `0x20`/`0xC8` pair from audit **A** — those are covered by the codec's property test. |
 | 0xB8–0xBF | `can.reserved[8]` | `0xFF` | Inside the 16-byte `CAN_SETTINGS` field but never used by the firmware. Dropped with the rest of the block. |
 
-Five of those rows are the six fields `ark32 write` drops
+Five of those rows are the six fields `ark32-cli write` drops
 (`DEFAULTS_PRESERVED_FIELDS` in `am32-core/eeprom/defaults.ts`); see
-`packages/am32-cli/src/commands/settings.ts` for why the CLI drops all six where
+`packages/ark32-cli/src/commands/settings.ts` for why the CLI drops all six where
 the web app drops only `CAN_SETTINGS`.
 
 # `firmware.hex`

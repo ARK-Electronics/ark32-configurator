@@ -11,7 +11,7 @@
  * `FILE_NAME` in the 32 bytes below its EEPROM. Matching the two is how
  * both clients decide which asset fits the board in front of them, so the
  * rule lives here and nowhere else: the web flash dialog and
- * `ark32 flash --release` must never drift apart on it (issue #3 section 4
+ * `ark32-cli flash --release` must never drift apart on it (issue #3 section 4
  * predicted exactly that drift, as "every user sees NOT FOUND with no
  * other symptom").
  *

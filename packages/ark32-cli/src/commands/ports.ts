@@ -1,5 +1,5 @@
 /**
- * `ark32 ports` -- the one command that needs no flight controller.
+ * `ark32-cli ports` -- the one command that needs no flight controller.
  *
  * Unfiltered, unlike the app's port picker. The browser filters on a vendor-ID
  * allow-list because a Web Serial prompt has to show something short, but a CLI

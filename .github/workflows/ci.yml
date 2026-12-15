@@ -70,7 +70,7 @@ jobs:
       # in main.ts -- a bundling mistake breaks the binary and leaves the suite
       # green. It also re-runs `yarn install`, because the `bin` link only appears
       # once dist/ exists.
-      - name: Smoke-test ark32 --sim
+      - name: Smoke-test ark32-cli --sim
         run: |
           yarn build:cli
           yarn install --immutable

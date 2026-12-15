@@ -7,7 +7,7 @@
  * each button into one session call plus a toast. Everything it deleted
  * (`src/communication/{serial,msp,four_way,commands.queue}.ts`) was a second
  * protocol stack that only the browser ran, which is exactly what the plan exists
- * to remove: the `ark32` CLI in block 7 drives the same session, so the two paths
+ * to remove: the `ark32-cli` in block 7 drives the same session, so the two paths
  * cannot diverge.
  *
  * Three rules for anything added here:

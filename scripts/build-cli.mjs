@@ -1,19 +1,19 @@
 #!/usr/bin/env node
 /**
- * Bundle `ark32` into `packages/am32-cli/dist/`.
+ * Bundle `ark32-cli` into `packages/ark32-cli/dist/`.
  *
  * The rest of this repo has no build step -- Nuxt consumes `am32-core` straight
  * from TypeScript source, and `yarn test` runs the packages as source too. The CLI
  * is the one thing that needs one, for two reasons that are both about shipping it
- * to someone else's machine: `npm i -g @ark/am32-cli` has to install one package
+ * to someone else's machine: `npm i -g @ark/ark32-cli` has to install one package
  * rather than four unpublished workspace ones, and the standalone binaries need a
  * single script for Node's SEA to embed.
  *
  * Two outputs, and the difference matters:
  *
- *  - **`ark32.mjs`** -- ESM, what `package.json`'s `bin` points at, what the npm
+ *  - **`ark32-cli.mjs`** -- ESM, what `package.json`'s `bin` points at, what the npm
  *    install runs.
- *  - **`ark32.cjs`** -- CommonJS, for `node --experimental-sea-config`. Node's SEA
+ *  - **`ark32-cli.cjs`** -- CommonJS, for `node --experimental-sea-config`. Node's SEA
  *    only takes a CJS main script, which is also why `src/main.ts` uses `.then()`
  *    rather than top-level await: esbuild cannot lower TLA into CJS.
  *
@@ -35,7 +35,7 @@ import { build } from 'esbuild';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = dirname(here);
-const pkgDir = join(repo, 'packages', 'am32-cli');
+const pkgDir = join(repo, 'packages', 'ark32-cli');
 const outDir = join(pkgDir, 'dist');
 
 const SHEBANG = '#!/usr/bin/env node';
@@ -54,7 +54,7 @@ function checkVersion () {
     const match = /VERSION = '([^']+)'/.exec(source);
 
     if (!match) {
-        throw new Error('packages/am32-cli/src/version.ts does not export a VERSION string');
+        throw new Error('packages/ark32-cli/src/version.ts does not export a VERSION string');
     }
     if (match[1] !== manifest.version) {
         throw new Error(
@@ -68,7 +68,7 @@ function checkVersion () {
 const version = checkVersion();
 
 if (process.argv.includes('--check')) {
-    process.stdout.write(`ark32 ${version}: version.ts and package.json agree\n`);
+    process.stdout.write(`ark32-cli ${version}: version.ts and package.json agree\n`);
     process.exit(0);
 }
 
@@ -93,14 +93,14 @@ const common = {
     banner: { js: SHEBANG }
 };
 
-await build({ ...common, format: 'esm', outfile: join(outDir, 'ark32.mjs') });
-await build({ ...common, format: 'cjs', outfile: join(outDir, 'ark32.cjs') });
+await build({ ...common, format: 'esm', outfile: join(outDir, 'ark32-cli.mjs') });
+await build({ ...common, format: 'cjs', outfile: join(outDir, 'ark32-cli.cjs') });
 
-for (const name of ['ark32.mjs', 'ark32.cjs']) {
+for (const name of ['ark32-cli.mjs', 'ark32-cli.cjs']) {
     const path = join(outDir, name);
     // esbuild writes 0644, and `package.json`'s `bin` points straight at this file.
     // Yarn chmods a bin link at install time, so without this a *rebuild* silently
-    // leaves `node_modules/.bin/ark32` unexecutable until the next `yarn install` --
+    // leaves `node_modules/.bin/ark32-cli` unexecutable until the next `yarn install` --
     // which is exactly how the gate found it.
     chmodSync(path, 0o755);
 
@@ -109,5 +109,5 @@ for (const name of ['ark32.mjs', 'ark32.cjs']) {
     if (head !== SHEBANG) {
         throw new Error(`${name} lost its shebang`);
     }
-    process.stdout.write(`ark32 ${version}  ${name}  ${(size / 1024).toFixed(0)} KiB\n`);
+    process.stdout.write(`ark32-cli ${version}  ${name}  ${(size / 1024).toFixed(0)} KiB\n`);
 }

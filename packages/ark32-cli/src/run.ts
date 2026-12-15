@@ -107,7 +107,7 @@ export async function run (argv: readonly string[], env: CliEnv): Promise<ExitCo
         // No globals were parsed, so there is no --json to honour. A usage error
         // goes to stderr as text, always.
         env.stderr(`error: ${parsed.message}\n`);
-        env.stderr('run \'ark32 --help\' for usage\n');
+        env.stderr('run \'ark32-cli --help\' for usage\n');
         return EXIT_USAGE;
     }
 
@@ -126,10 +126,10 @@ export async function run (argv: readonly string[], env: CliEnv): Promise<ExitCo
             return reporter.fail(parsed.command, error, EXIT_CONNECT);
         }
         if (error instanceof SessionError && error.px4UsbInMavlink) {
-            reporter.warn(`ark32 -p ${parsed.globals.port ?? '<port>'} px4-setup does that`);
+            reporter.warn(`ark32-cli -p ${parsed.globals.port ?? '<port>'} px4-setup does that`);
         }
         if (error instanceof SessionError && error.ardupilotMavlinkOnly) {
-            reporter.warn('on Linux the first port is the /dev/serial/by-id entry ending in -if00 (ark32 ports lists them); ' +
+            reporter.warn('on Linux the first port is the /dev/serial/by-id entry ending in -if00 (ark32-cli ports lists them); ' +
                 'passthrough also needs SERVO_BLH_AUTO=1');
         }
         return reporter.fail(parsed.command, error, exitCodeForError(error));
@@ -247,7 +247,7 @@ function checkKeys (keys: readonly string[], available: readonly string[]): void
     for (const key of keys) {
         if (!available.includes(key)) {
             throw new UsageError(
-                `unknown setting '${key}'. Run 'ark32 get --esc 1' with no keys to list them.`
+                `unknown setting '${key}'. Run 'ark32-cli get --esc 1' with no keys to list them.`
             );
         }
     }

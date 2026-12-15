@@ -147,11 +147,11 @@ function firmwareHex (name = 'ARK_4IN1_F051'): string {
 
 // ---- usage, help and version ------------------------------------------------
 
-describe('ark32: usage', () => {
+describe('ark32-cli: usage', () => {
     it('prints help on stdout and exits 0', async () => {
         const result = await cli(['--help']);
         expect(result.code).toBe(EXIT_OK);
-        expect(result.stdout).toContain('Usage: ark32');
+        expect(result.stdout).toContain('Usage: ark32-cli');
         expect(result.stderr).toBe('');
     });
 
@@ -173,7 +173,7 @@ describe('ark32: usage', () => {
 
 // ---- ports ------------------------------------------------------------------
 
-describe('ark32 ports', () => {
+describe('ark32-cli ports', () => {
     it('lists the simulated port under --sim', async () => {
         const result = await cli(['--sim', 'ports']);
         expect(result.code).toBe(EXIT_OK);
@@ -214,7 +214,7 @@ describe('ark32 ports', () => {
 
 // ---- info and enumerate -----------------------------------------------------
 
-describe('ark32 info', () => {
+describe('ark32-cli info', () => {
     it('identifies the simulated ArduPilot and does not enter passthrough', async () => {
         const result = await cli(['--sim', '-v', 'info']);
         expect(result.code).toBe(EXIT_OK);
@@ -268,7 +268,7 @@ describe('ark32 info', () => {
     });
 });
 
-describe('ark32 enumerate', () => {
+describe('ark32-cli enumerate', () => {
     it('exits 1 with three good results and one error when a channel is dead', async () => {
         const result = await cli(['--sim', '--escs', '4', '--fault', 'esc4=unresponsive', '--json', 'enumerate']);
 
@@ -324,7 +324,7 @@ describe('ark32 enumerate', () => {
 
 // ---- read and get -----------------------------------------------------------
 
-describe('ark32 read', () => {
+describe('ark32-cli read', () => {
     it('writes one 192-byte image per channel', async () => {
         const result = await cli(['--sim', '--escs', '2', 'read', '--esc', 'all', '-o', 'out']);
         expect(result.code).toBe(EXIT_OK);
@@ -357,7 +357,7 @@ describe('ark32 read', () => {
     });
 });
 
-describe('ark32 get', () => {
+describe('ark32-cli get', () => {
     it('prints the named settings', async () => {
         const result = await cli(['--sim', '--escs', '1', 'get', '--esc', '1', 'TIMING_ADVANCE', 'MOTOR_POLES']);
         expect(result.code).toBe(EXIT_OK);
@@ -390,7 +390,7 @@ describe('ark32 get', () => {
 
 // ---- set --------------------------------------------------------------------
 
-describe('ark32 set', () => {
+describe('ark32-cli set', () => {
     it('writes and verifies one field on every channel', async () => {
         const result = await cli([
             '--sim', '--escs', '4', '--json', 'set', '--esc', 'all', 'TIMING_ADVANCE=16'
@@ -462,7 +462,7 @@ describe('ark32 set', () => {
 
 // ---- write ------------------------------------------------------------------
 
-describe('ark32 write', () => {
+describe('ark32-cli write', () => {
     const files = { 'fixture.bin': FIXTURE };
 
     it('applies a settings image to every channel', async () => {
@@ -517,7 +517,7 @@ describe('ark32 write', () => {
 
 // ---- defaults ---------------------------------------------------------------
 
-describe('ark32 defaults', () => {
+describe('ark32-cli defaults', () => {
     it('resets every channel with no network and no fixture', async () => {
         const result = await cli(['--sim', '--escs', '2', '--json', 'defaults', '--esc', 'all']);
         expect(result.code).toBe(EXIT_OK);
@@ -530,7 +530,7 @@ describe('ark32 defaults', () => {
 
 // ---- flash and reset --------------------------------------------------------
 
-describe('ark32 flash', () => {
+describe('ark32-cli flash', () => {
     it('flashes a matching image and reports the post-flash boot byte', async () => {
         const result = await cli(
             ['--sim', '--escs', '1', '--json', 'flash', '--esc', '1', '--hex', 'fw.hex'],
@@ -589,7 +589,7 @@ describe('ark32 flash', () => {
     });
 });
 
-describe('ark32 reset', () => {
+describe('ark32-cli reset', () => {
     it('resets every channel', async () => {
         const result = await cli(['--sim', '--escs', '2', '--json', 'reset', '--esc', 'all']);
         expect(result.code).toBe(EXIT_OK);
@@ -599,7 +599,7 @@ describe('ark32 reset', () => {
 
 // ---- the teardown -----------------------------------------------------------
 
-describe('ark32: the session is always torn down', () => {
+describe('ark32-cli: the session is always torn down', () => {
     it('leaves passthrough and closes the port after a successful command', async () => {
         const result = await cli(['--sim', '--escs', '1', '-v', 'enumerate']);
         // A run that ended anywhere but `disconnected` left a real FC in
@@ -620,7 +620,7 @@ describe('ark32: the session is always torn down', () => {
 // ---- the plan's two done-when command lines --------------------------------
 
 describe('issue #3 block 7 done-when', () => {
-    it('`ark32 --sim enumerate --escs 4` succeeds with no hardware', async () => {
+    it('`ark32-cli --sim enumerate --escs 4` succeeds with no hardware', async () => {
         const result = await cli(['--sim', 'enumerate', '--escs', '4']);
 
         expect(result.code).toBe(EXIT_OK);
@@ -630,7 +630,7 @@ describe('issue #3 block 7 done-when', () => {
         }
     });
 
-    it('`ark32 --sim write --esc all -i fixture.bin` succeeds with no hardware', async () => {
+    it('`ark32-cli --sim write --esc all -i fixture.bin` succeeds with no hardware', async () => {
         const result = await cli(['--sim', 'write', '--esc', 'all', '-i', 'fixture.bin'], {
             files: { 'fixture.bin': FIXTURE }
         });
@@ -655,7 +655,7 @@ describe('issue #3 block 7 done-when', () => {
  * Each case asserts an observable consequence rather than "it did not crash", which
  * is the only thing that distinguishes an armed knob from an ignored one.
  */
-describe('ark32 --fault: every knob reaches the simulator', () => {
+describe('ark32-cli --fault: every knob reaches the simulator', () => {
     it('esc[n].unresponsive takes that channel down and no other', async () => {
         const result = await cli(['--sim', '--escs', '3', '--fault', 'esc2=unresponsive', '--json', 'enumerate']);
         expect(result.code).toBe(EXIT_PARTIAL);

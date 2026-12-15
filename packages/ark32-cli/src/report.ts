@@ -1,5 +1,5 @@
 /**
- * What `ark32` prints, and where.
+ * What `ark32-cli` prints, and where.
  *
  * One rule decides everything here: **with `--json`, stdout carries exactly one
  * JSON object and nothing else.** A tool whose machine-readable output has a
@@ -129,7 +129,7 @@ export class Reporter {
     /** A usage failure: no command ran, so there is nothing but the message. */
     usage (command: string | null, message: string, exitCode: ExitCode): ExitCode {
         if (this.globals.json) {
-            this.emitJson(command ?? 'ark32', exitCode, {}, { reason: 'usage', target: null, message });
+            this.emitJson(command ?? 'ark32-cli', exitCode, {}, { reason: 'usage', target: null, message });
         } else {
             this.env.stderr(`error: ${message}\n`);
         }

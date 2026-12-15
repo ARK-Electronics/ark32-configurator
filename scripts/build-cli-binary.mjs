@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Build the standalone `ark32` for the host platform, plus the runtime it needs.
+ * Build the standalone `ark32-cli` for the host platform, plus the runtime it needs.
  *
  * Issue #3 section 6 asks for "single-file binaries ... for users without Node.
  * Five artifacts, one codebase", and is explicit about the one place that claim
@@ -10,7 +10,7 @@
  *
  * So each artifact is a **directory**, archived per target:
  *
- *   ark32[.exe]              the SEA: Node plus the whole bundled CLI, one file
+ *   ark32-cli[.exe]              the SEA: Node plus the whole bundled CLI, one file
  *   node_modules/serialport  the native runtime, and only for hardware commands
  *
  * `--sim`, `--help` and `--version` work from the executable alone.
@@ -53,7 +53,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = dirname(here);
-const pkgDir = join(repo, 'packages', 'am32-cli');
+const pkgDir = join(repo, 'packages', 'ark32-cli');
 
 /** Stable across Node versions; Node's own SEA documentation specifies it. */
 const SENTINEL_FUSE = 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2';
@@ -65,7 +65,7 @@ const outDir = outIndex === -1
 
 const isWindows = process.platform === 'win32';
 const isMac = process.platform === 'darwin';
-const exeName = isWindows ? 'ark32.exe' : 'ark32';
+const exeName = isWindows ? 'ark32-cli.exe' : 'ark32-cli';
 
 const run = (command, args, options = {}) =>
     execFileSync(command, args, { stdio: 'inherit', ...options });
@@ -76,9 +76,9 @@ const say = (message) => process.stdout.write(`${message}\n`);
 
 run(process.execPath, [join(here, 'build-cli.mjs')]);
 
-const cjs = join(pkgDir, 'dist', 'ark32.cjs');
+const cjs = join(pkgDir, 'dist', 'ark32-cli.cjs');
 if (!existsSync(cjs)) {
-    throw new Error('build-cli.mjs did not produce dist/ark32.cjs');
+    throw new Error('build-cli.mjs did not produce dist/ark32-cli.cjs');
 }
 
 rmSync(outDir, { recursive: true, force: true });
@@ -92,7 +92,7 @@ mkdirSync(outDir, { recursive: true });
  *
  * Node bakes the main script's path into the executable and uses it as the parent
  * for bare-specifier resolution -- so a blob built from
- * `packages/am32-cli/dist/ark32.cjs` produces a binary that resolves
+ * `packages/ark32-cli/dist/ark32-cli.cjs` produces a binary that resolves
  * `import('serialport')` out of *this repo's* `node_modules`, on any machine that
  * happens to have that path. It looked like a success when I first tested it: the
  * standalone binary listed real serial ports from a directory with no
@@ -103,12 +103,12 @@ mkdirSync(outDir, { recursive: true });
  * exactly as it will on a user's machine, so the beside-the-executable candidate is
  * the one that runs -- and can therefore be tested.
  */
-const staging = mkdtempSync(join(tmpdir(), 'ark32-sea-'));
-const stagedMain = join(staging, 'ark32.cjs');
+const staging = mkdtempSync(join(tmpdir(), 'ark32-cli-sea-'));
+const stagedMain = join(staging, 'ark32-cli.cjs');
 cpSync(cjs, stagedMain);
 
 const seaConfig = join(staging, 'sea-config.json');
-const blob = join(pkgDir, 'dist', 'ark32.blob');
+const blob = join(pkgDir, 'dist', 'ark32-cli.blob');
 writeFileSync(seaConfig, `${JSON.stringify({
     main: stagedMain,
     output: blob,
@@ -197,7 +197,7 @@ const staged = stageRuntime('serialport', join(outDir, 'node_modules'));
 // ---- 5. a README, because an archive with two things in it needs one -------
 
 const version = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8')).version;
-writeFileSync(join(outDir, 'README.txt'), `ark32 ${version} -- standalone build for ${process.platform}-${process.arch}
+writeFileSync(join(outDir, 'README.txt'), `ark32-cli ${version} -- standalone build for ${process.platform}-${process.arch}
 
   ./${exeName} --help
 
@@ -207,14 +207,14 @@ loads node_modules/serialport for the commands that do. serialport is a native
 N-API addon, so it cannot be bundled into the executable; see
 packages/am32-node/src/serialport-loader.ts in the source tree.
 
-If you have Node 20 or newer, 'npm i -g @ark/am32-cli' is the simpler install.
+If you have Node 20 or newer, 'npm i -g @ark/ark32-cli' is the simpler install.
 `);
 
 // ---- 6. say what was produced ---------------------------------------------
 
 const size = statSync(exe).size;
 say('');
-say(`ark32 ${version} standalone for ${process.platform}-${process.arch}`);
+say(`ark32-cli ${version} standalone for ${process.platform}-${process.arch}`);
 say(`  ${exeName}  ${(size / 1024 / 1024).toFixed(1)} MiB`);
 say(`  node_modules/  ${staged.length} packages: ${staged.join(' ')}`);
 say(`  in ${outDir}`);

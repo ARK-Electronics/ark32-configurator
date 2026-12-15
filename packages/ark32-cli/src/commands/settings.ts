@@ -63,7 +63,7 @@ export function parseAssignment (operand: string, fields: Record<string, { size:
 
     const field = Object.hasOwn(fields, key) ? fields[key] : undefined;
     if (!field) {
-        return `unknown setting '${key}'. 'ark32 get --esc 1' lists every name this ESC has.`;
+        return `unknown setting '${key}'. 'ark32-cli get --esc 1' lists every name this ESC has.`;
     }
     if (UNWRITABLE_KEYS.includes(key)) {
         return `${key} cannot be written: the bootloader replaces EEPROM byte 2 with its ` +
@@ -130,7 +130,7 @@ export function parseAssignment (operand: string, fields: Record<string, { size:
  *
  * Nothing is lost by this: `writeSettings` leaves an omitted field exactly as the
  * ESC had it, so a restore of an ESC's own backup is byte-identical either way.
- * And `ark32 set` can still write four of the six explicitly, one field at a time,
+ * And `ark32-cli set` can still write four of the six explicitly, one field at a time,
  * where the user has named it and the CLI warns.
  */
 export function imagePatch (image: Uint8Array, layoutRevision: number, schema = BUNDLED_SCHEMA, context: SchemaContext = { ...contextFromImage(image), layout: layoutRevision }): Partial<EscSettings> {
@@ -162,7 +162,7 @@ export interface ReadFile {
 }
 
 /**
- * `ark32 read --esc all -o DIR`.
+ * `ark32-cli read --esc all -o DIR`.
  *
  * The files are collected here and written by the caller, *after* the session has
  * closed. Two reasons: a `--sim` run drives a virtual clock, and a filesystem
@@ -210,7 +210,7 @@ export async function commandRead (
 
 // ---- get -------------------------------------------------------------------
 
-/** `ark32 get --esc 1 [KEY...]`. No keys means every field this ESC has. */
+/** `ark32-cli get --esc 1 [KEY...]`. No keys means every field this ESC has. */
 export async function commandGet (
     session: Am32Session,
     selector: EscSelector,
@@ -291,7 +291,7 @@ function writeOutcome (
     return { data: { escs }, lines, exitCode: exitCodeForTargets(outcomes) };
 }
 
-/** `ark32 set --esc all KEY=VALUE...`. */
+/** `ark32-cli set --esc all KEY=VALUE...`. */
 export async function commandSet (
     session: Am32Session,
     selector: EscSelector,
@@ -335,7 +335,7 @@ export async function commandSet (
 }
 
 /**
- * `ark32 write --esc all -i FILE`.
+ * `ark32-cli write --esc all -i FILE`.
  *
  * A file saved from layout-3 ARK firmware holds the voltage-scaled ramp, which
  * a layout-4 ESC would run exactly and faster than it flew. Such a file gets
@@ -378,7 +378,7 @@ export async function commandWrite (
     return writeOutcome(outcomes, reporter, 'applied', migrations);
 }
 
-/** `ark32 defaults --esc all`. */
+/** `ark32-cli defaults --esc all`. */
 export async function commandDefaults (
     session: Am32Session,
     selector: EscSelector,

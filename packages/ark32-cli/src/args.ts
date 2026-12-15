@@ -1,5 +1,5 @@
 /**
- * `ark32`'s argument parser.
+ * `ark32-cli`'s argument parser.
  *
  * Hand-rolled rather than a dependency, for three reasons that all point the same
  * way. Exit code 3 is "bad arguments" (issue #3 section 6), so argument
@@ -210,9 +210,9 @@ type KnobValueKind = 'none' | 'number' | 'count' | 'flag';
 const knobKinds = (scope: 'esc' | 'fc' | 'link'): Record<string, KnobValueKind> =>
     KNOB_VALUE_KINDS[scope];
 
-export const USAGE = `ark32 -- headless configurator for AM32 ESCs behind a flight controller
+export const USAGE = `ark32-cli -- headless configurator for AM32 ESCs behind a flight controller
 
-Usage: ark32 [global flags] <command> [command flags]
+Usage: ark32-cli [global flags] <command> [command flags]
 
 Commands
   ports                                   list serial ports with VID:PID
@@ -272,11 +272,11 @@ Exit codes
   0 success   1 some ESCs failed   2 connect or FC detection failed   3 bad arguments
 
 Examples
-  ark32 --sim enumerate --escs 4
-  ark32 --sim write --esc all -i fixture.bin
-  ark32 -p /dev/ttyACM0 set --esc all TIMING_ADVANCE=16
-  ark32 -p /dev/ttyACM0 flash --esc all --release nightly
-  ark32 --sim --fault esc3=unresponsive enumerate --json`;
+  ark32-cli --sim enumerate --escs 4
+  ark32-cli --sim write --esc all -i fixture.bin
+  ark32-cli -p /dev/ttyACM0 set --esc all TIMING_ADVANCE=16
+  ark32-cli -p /dev/ttyACM0 flash --esc all --release nightly
+  ark32-cli --sim --fault esc3=unresponsive enumerate --json`;
 
 function parseInteger (flag: string, raw: string, min: number): number | ParseFailure {
     if (!/^\d+$/.test(raw)) {
@@ -583,7 +583,7 @@ export function parseArgs (argv: readonly string[]): ParseResult {
         }
 
         if (token.startsWith('-') && token !== '-') {
-            return fail(`unknown flag '${token}'. Try 'ark32 --help'`);
+            return fail(`unknown flag '${token}'. Try 'ark32-cli --help'`);
         }
 
         if (command === null) {
@@ -598,11 +598,11 @@ export function parseArgs (argv: readonly string[]): ParseResult {
     }
 
     if (command === null) {
-        return fail('no command given. Try \'ark32 --help\'');
+        return fail('no command given. Try \'ark32-cli --help\'');
     }
 
     // Flags the command does not take are a mistake, not something to ignore --
-    // `ark32 read --esc all --hex fw.hex` should not silently read settings.
+    // `ark32-cli read --esc all --hex fw.hex` should not silently read settings.
     const allowed = COMMAND_FLAGS[command];
     for (const flag of flagsUsed) {
         if (!allowed.includes(flag)) {
@@ -624,7 +624,7 @@ export function parseArgs (argv: readonly string[]): ParseResult {
         return fail('flash takes --hex or --release, not both');
     }
     if (command === 'flash' && hex === null && release === null) {
-        return fail('flash needs --hex FILE, or --release TAG (see \'ark32 releases\')');
+        return fail('flash needs --hex FILE, or --release TAG (see \'ark32-cli releases\')');
     }
     if (command === 'set' && operands.length === 0) {
         return fail('set needs at least one KEY=VALUE');

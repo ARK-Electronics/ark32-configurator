@@ -1,5 +1,5 @@
 /**
- * am32-cli -- the `ark32` binary.
+ * ark32-cli -- the command-line configurator.
  *
  * A client of `am32-core`, exactly like the Nuxt app is: it constructs a
  * `Transport` and an `Am32Session` and calls it. There is no protocol code in this

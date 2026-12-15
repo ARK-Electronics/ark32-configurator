@@ -1,5 +1,5 @@
 /**
- * `ark32 flash` and `ark32 reset`.
+ * `ark32-cli flash` and `ark32-cli reset`.
  *
  * Neither takes a timeout, and there is nowhere to pass one: the page-write budget
  * comes from `TimeoutPolicy`, derived from the flight controller's own published
@@ -43,7 +43,7 @@ function migrationLine (migration: RampMigrationReport | null): string {
 }
 
 /**
- * `ark32 flash --esc 1|all --hex FILE`.
+ * `ark32-cli flash --esc 1|all --hex FILE`.
  *
  * `hex` has already been parsed once by the caller, so an unreadable or malformed
  * file is exit 3 before anything is put on the wire. What is left for the session
@@ -108,7 +108,7 @@ export async function commandFlash (
 }
 
 /**
- * `ark32 flash --esc all --release TAG`.
+ * `ark32-cli flash --esc all --release TAG`.
  *
  * The tag was resolved to a release before anything was opened; what cannot be
  * decided earlier is *which asset*, because that hangs on each ESC's own
@@ -206,7 +206,7 @@ export async function commandFlashRelease (
     return { data: { tag: release.tag, escs }, lines, exitCode: exitCodeForTargets(outcomes) };
 }
 
-/** `ark32 reset --esc all` -- `cmd_DeviceReset`, leave the bootloader, run the firmware. */
+/** `ark32-cli reset --esc all` -- `cmd_DeviceReset`, leave the bootloader, run the firmware. */
 export async function commandReset (
     session: Am32Session,
     selector: EscSelector,

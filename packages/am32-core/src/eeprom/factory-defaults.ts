@@ -5,7 +5,7 @@
  * ARK32 repo, copied here by `scripts/sync-factory-defaults.sh`), in schema
  * display units, and its factory image encodes them through each field's
  * `factory.key`. This encodes the same values the same way, so Send default
- * config and `ark32 defaults` write the page an ESC left the factory with.
+ * config and `ark32-cli defaults` write the page an ESC left the factory with.
  *
  * A file is chosen by the firmware name the ESC reports and its EEPROM layout.
  * Layout 4 runs the ramp exactly and layout 3 scaled it by pack voltage, so the

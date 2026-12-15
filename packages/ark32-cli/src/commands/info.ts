@@ -1,5 +1,5 @@
 /**
- * `ark32 info` and `ark32 enumerate`.
+ * `ark32-cli info` and `ark32-cli enumerate`.
  *
  * `info` deliberately stops at `connect()` and does **not** enter passthrough --
  * block 5's design decision 10, for the same reason the app stopped doing it: on
@@ -60,7 +60,7 @@ export function commandInfo (fc: FcInfo): CommandOutcome {
 }
 
 /**
- * `ark32 enumerate`.
+ * `ark32-cli enumerate`.
  *
  * A flight controller that reported **zero** channels never reaches here: `run.ts`
  * rejects that in `withRig`, right after `enterPassthrough`, so that every

@@ -21,6 +21,7 @@
     "dev": "node scripts/gen-eeprom-layout.mjs && nuxt prepare && prisma generate && nuxt dev",
     "generate": "node scripts/gen-eeprom-layout.mjs && nuxt prepare && prisma generate && nuxt generate",
     "generate:device": "node scripts/generate-device.mjs",
+    "build:device": "node scripts/build-device-archive.mjs --ui .output/device",
     "prepare": "node scripts/gen-eeprom-layout.mjs && nuxt prepare",
     "preview": "nuxt preview",
     "start": "node scripts/start.mjs",

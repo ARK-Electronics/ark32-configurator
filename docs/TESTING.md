@@ -138,6 +138,19 @@ both are exit 3. The parser's reasoning is `packages/ark32-cli/src/args.test.ts`
 job, and it asserts on the messages. A mutation that removed the unknown-flag
 guard left the gate green and that unit test red.
 
+## `ark32-cli serve`, the companion-computer bridge
+
+Neither PX4 nor ArduPilot can do ESC passthrough in its own SITL (PX4's `esc_4way` is NuttX-only, ArduPilot's BLHeli needs ChibiOS serial output), so the simulator stands in for the flight controller up to the bench.
+
+| Tier | Command | What is real |
+|---|---|---|
+| Sim | `yarn test` (`packages/ark32-cli/src/serve/`, `packages/am32-ws/`) and `scripts/assert-cli-sim.sh` | The server, sockets, claim lifecycle and a whole session, in-process and through the built binary |
+| Browser | `yarn build:cli && yarn generate:device && yarn test:e2e` | The device build in Chrome against `serve --sim` |
+| SITL | ARK-OS's `test/esc_sitl.sh` | ARK-OS's nginx, autopilot-manager and claim scripts, and the binary on node-serialport, with the simulated FC behind a PTY (`scripts/sitl/pty-pair.py`, `ark32-cli --sim emulate`) |
+| HITL | `bash scripts/hitl/companion.sh HOST` | An ARK-OS device, its flight controller and ESCs |
+
+The HITL script is the only one that can check what each firmware does with its port after a session: that mavlink-router gets the flight controller back, and autopilot-manager hears heartbeats again. ArduPilot only unlocks its port on `cmd_InterfaceExit`, which the bridge sends whenever a session ends, and PX4's `esc_4way` reboots the flight controller. `test:e2e` takes `E2E_BASE_URL`, `E2E_FRAME_PAGE` and `E2E_ESCS` to run against a device, which the SITL and HITL scripts set.
+
 ## Hardware checkpoints
 
 The simulator has never been checked against real silicon, and that is by design

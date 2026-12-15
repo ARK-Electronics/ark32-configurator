@@ -19,6 +19,7 @@ the audit trail; `docs/TESTING.md` explains how the stack is tested.
 - `yarn verify` — the gate. Runs `lint`, `typecheck` (core + app), `test`. Must
   exit 0 before anything lands.
 - `yarn test` / `yarn test:watch` — vitest over `packages/**`.
+- `yarn generate:device` — the configurator copy `ark32-cli serve` hands out on a companion computer (under `/ark32-configurator/`, no service worker or analytics, icons bundled). `yarn build:device` packs it with the CLI bundle and serialport into the archive ARK-OS installs, run by ARK-OS's own Node. `yarn test:e2e` drives it in Chrome; see `docs/TESTING.md`.
 - `yarn typecheck:core` — the DOM/Node exclusion check (see below).
 - `yarn build:cli` — bundle the `ark32-cli` into `packages/ark32-cli/dist/`. The
   CLI is the only package that needs a build step (esbuild inlines the
@@ -42,7 +43,14 @@ the audit trail; `docs/TESTING.md` explains how the stack is tested.
   `Transport` implementations: Web Serial, node-serialport, and the simulated FC
   and ESCs. Peers, not variants; a transport moves bytes and nothing else.
 - `packages/ark32-cli/` — the `ark32-cli` binary. A client of the core exactly as the
-  Nuxt app is. No protocol code lives here.
+  Nuxt app is. No protocol code lives here. `ark32-cli serve` (`src/serve/`) runs on a
+  companion computer whose USB holds the flight controller: it serves the device
+  build and bridges a WebSocket to the port, so the session still runs in the
+  browser.
+- `packages/am32-ws` — the fourth `Transport`: a flight controller behind
+  `ark32-cli serve`, used by the app in device mode and by `ark32-cli -p ws://...`. The app
+  picks it when built with `ARK32_DEVICE_BUILD=1` (`runtimeConfig.public.deviceBridge`),
+  never by sniffing for Web Serial.
 - `src/`, `utils/` — leftover app helpers (db, settings schema, release sync,
   small utils). No protocol code remains here.
 - `server/` — Nitro API (firmware catalog from GitHub Releases or MinIO,

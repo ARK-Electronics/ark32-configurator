@@ -108,7 +108,23 @@ export default defineNuxtConfig({
 
     // The device copy bundles the icons it uses: the icon API is on the internet,
     // which a drone in a field is not.
-    ...(deviceBuild ? { icon: { clientBundle: { scan: true, sizeLimitKb: 0 } } } : {}),
+    ...(deviceBuild
+        ? {
+            icon: {
+                clientBundle: {
+                    scan: true,
+                    // Names the scan cannot see: built at runtime (EscView's
+                    // channel counters) or Nuxt UI's own defaults.
+                    icons: [
+                        ...Array.from({ length: 8 }, (_, i) => `material-symbols:counter-${i + 1}-outline`),
+                        ...['arrow-path', 'chevron-down', 'chevron-up', 'chevron-left', 'chevron-right', 'x-mark', 'check', 'minus', 'magnifying-glass']
+                            .map(name => `heroicons:${name}-20-solid`)
+                    ],
+                    sizeLimitKb: 0
+                }
+            }
+        }
+        : {}),
 
     pwa: {
         // A service worker would keep serving the old shell after an ARK-OS

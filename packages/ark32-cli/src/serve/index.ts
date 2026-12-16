@@ -11,7 +11,7 @@
  */
 
 import { exec } from 'node:child_process';
-import { access, readdir, unlink, writeFile } from 'node:fs/promises';
+import { access, open, readdir, unlink } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { createSystemClock } from 'am32-core/clock';
 import { handBackUsbMavlink } from 'am32-core/fc/mavlink';
@@ -76,12 +76,24 @@ const deviceFs = {
 };
 
 /**
- * The claim recorded as a file, `serve --state`. Neither writing nor removing it
- * can fail a session: without it, only the recovery after a killed run is lost.
+ * The claim recorded as a file, `serve --state`. Kept on persistent storage and
+ * synced, it also survives a power cut, after which a PX4 board boots on
+ * `SYS_USB_AUTO=1` with nobody to wake it. Neither writing nor removing it can
+ * fail a session: without it, only that recovery is lost.
  */
+async function writeSynced (path: string, text: string): Promise<void> {
+    const file = await open(path, 'w');
+    try {
+        await file.writeFile(text);
+        await file.sync();
+    } finally {
+        await file.close();
+    }
+}
+
 export function fileClaimState (path: string): ClaimState {
     return {
-        set: () => writeFile(path, `${process.pid}\n`).catch(() => {}),
+        set: () => writeSynced(path, `${process.pid}\n`).catch(() => {}),
         clear: () => unlink(path).catch(() => {}),
         isSet: () => access(path).then(() => true, () => false)
     };
@@ -139,11 +151,11 @@ async function handBack (config: ServeConfig): Promise<void> {
 }
 
 /**
- * A run killed while holding the claim (SIGKILL, a crash) sent no exit and handed
- * nothing back. On ARK-OS the unit's `ExecStopPost` still runs the release
+ * A run killed while holding the claim (SIGKILL, a crash, a power cut) sent no
+ * exit and handed nothing back. On ARK-OS the unit's `ExecStopPost` still runs the release
  * command, so mavlink-router has the port again, but an ArduPilot locked to the
- * passthrough answers no MAVLink on it, and a PX4 that rebooted out of `esc_4way`
- * waits in silence on `SYS_USB_AUTO=1`. So before serving, do what that run's
+ * passthrough answers no MAVLink on it, and a PX4 that rebooted out of `esc_4way`,
+ * or booted after a power cut, waits in silence on `SYS_USB_AUTO=1`. So before serving, do what that run's
  * teardown and release would have done.
  */
 async function recoverStrandedClaim (

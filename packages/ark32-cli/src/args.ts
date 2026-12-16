@@ -319,9 +319,10 @@ Serve flags
                            (default ${DEFAULT_RELEASE_AFTER_S})
       --restore-mavlink    before releasing, get the FC talking MAVLink on the port
                            again, and set a PX4 board's SYS_USB_AUTO back to 2
-      --state FILE         exists while the claim is held. Found at start, it means
-                           the last run died holding the port, so the FC is given
-                           back (exit, then --restore-mavlink) before serving
+      --state FILE         exists while the claim is held; keep it on persistent
+                           storage. Found at start, it means the last run died
+                           holding the port (killed, or a power cut), so the FC is
+                           given back (exit, then --restore-mavlink) before serving
 
 Releases come from github.com/ARK-Electronics/ARK32; override with
 GITHUB_FIRMWARE_OWNER / GITHUB_FIRMWARE_REPO, and set GITHUB_TOKEN (or GH_TOKEN)

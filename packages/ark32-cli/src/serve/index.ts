@@ -11,7 +11,7 @@
  */
 
 import { exec } from 'node:child_process';
-import { access, readdir } from 'node:fs/promises';
+import { access, readdir, unlink, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { createSystemClock } from 'am32-core/clock';
 import { handBackUsbMavlink } from 'am32-core/fc/mavlink';
@@ -22,7 +22,7 @@ import type { BridgeStatus } from 'am32-ws/protocol';
 import type { FirmwareSource } from '../env';
 import { Bridge, UpstreamError, type Upstream } from './bridge';
 import { Catalog } from './catalog';
-import { ClaimManager, type CommandResult } from './claim';
+import { ClaimError, ClaimManager, type ClaimState, type CommandResult } from './claim';
 import { resolveDevice, type DevicePattern } from './device';
 import { createBridgeServer } from './server';
 
@@ -40,6 +40,8 @@ export interface ServeConfig {
     releaseAfterMs: number
     /** See {@link handBack}. */
     restoreMavlink: boolean
+    /** See {@link recoverStrandedClaim}. */
+    claimState?: ClaimState | null
     firmware: FirmwareSource
     loadSchema: () => Promise<LoadedSchema>
     openPort: (path: string, baudRate: number, onError: (error: Error) => void) => Promise<Transport>
@@ -72,6 +74,18 @@ const deviceFs = {
     readdir: (path: string) => readdir(path),
     exists: (path: string) => access(path).then(() => true, () => false)
 };
+
+/**
+ * The claim recorded as a file, `serve --state`. Neither writing nor removing it
+ * can fail a session: without it, only the recovery after a killed run is lost.
+ */
+export function fileClaimState (path: string): ClaimState {
+    return {
+        set: () => writeFile(path, `${process.pid}\n`).catch(() => {}),
+        clear: () => unlink(path).catch(() => {}),
+        isSet: () => access(path).then(() => true, () => false)
+    };
+}
 
 export function runCommand (command: string): Promise<CommandResult> {
     return new Promise((resolve) => {
@@ -124,6 +138,38 @@ async function handBack (config: ServeConfig): Promise<void> {
     config.log(`handback: gave up (${lastError}); releasing anyway`);
 }
 
+/**
+ * A run killed while holding the claim (SIGKILL, a crash) sent no exit and handed
+ * nothing back. On ARK-OS the unit's `ExecStopPost` still runs the release
+ * command, so mavlink-router has the port again, but an ArduPilot locked to the
+ * passthrough answers no MAVLink on it, and a PX4 that rebooted out of `esc_4way`
+ * waits in silence on `SYS_USB_AUTO=1`. So before serving, do what that run's
+ * teardown and release would have done.
+ */
+async function recoverStrandedClaim (
+    config: ServeConfig,
+    claims: ClaimManager,
+    openUpstream: (baudRate: number, onError: (error: Error) => void) => Promise<Upstream>
+): Promise<void> {
+    config.log('the last run stopped while holding the port; giving the flight controller back');
+    try {
+        await claims.claim();
+    } catch (error) {
+        config.log(`could not take the port back: ${error instanceof ClaimError ? error.message : String(error)}`);
+        await config.claimState?.clear();
+        return;
+    }
+    try {
+        const upstream = await openUpstream(115200, () => {});
+        await upstream.transport.write(flightControllerReleaseFrame()).catch(() => {});
+        await sleep(RELEASE_SETTLE_MS);
+        await upstream.transport.close().catch(() => {});
+    } catch (error) {
+        config.log(`could not open the port to release it: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    await claims.release();
+}
+
 export async function startServe (config: ServeConfig): Promise<RunningServe> {
     const claims = new ClaimManager({
         claimCommand: config.claimCommand,
@@ -131,6 +177,7 @@ export async function startServe (config: ServeConfig): Promise<RunningServe> {
         releaseAfterMs: config.releaseAfterMs,
         runCommand,
         beforeRelease: config.restoreMavlink && !config.sim ? () => handBack(config) : undefined,
+        state: config.claimState,
         timers: { now: () => Date.now(), setTimeout: (cb, ms) => setTimeout(cb, ms), clearTimeout: handle => clearTimeout(handle as NodeJS.Timeout) },
         log: config.log
     });
@@ -156,6 +203,10 @@ export async function startServe (config: ServeConfig): Promise<RunningServe> {
             throw new UpstreamError('open', `could not open ${path}: ${error instanceof Error ? error.message : String(error)}`);
         }
     };
+
+    if (await config.claimState?.isSet()) {
+        await recoverStrandedClaim(config, claims, openUpstream);
+    }
 
     const bridge = new Bridge({
         claims,

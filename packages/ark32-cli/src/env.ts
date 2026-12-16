@@ -60,6 +60,8 @@ export interface ServeRequest {
     releaseAfterMs: number
     /** Hand the port back talking MAVLink, PX4 on `SYS_USB_AUTO=2`, before the release command. */
     restoreMavlink: boolean
+    /** Exists while the claim is held; see `serve/index.ts`. */
+    stateFile: string | null
     log: (message: string) => void
 }
 

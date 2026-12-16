@@ -19,7 +19,7 @@ import type { Transport } from 'am32-core/transport';
 import { createSimHarnessOn } from 'am32-sim/harness';
 import { BridgeError, WebSocketTransport, type WebSocketLike } from 'am32-ws';
 import type { BridgeStatus } from 'am32-ws/protocol';
-import { startServe, type RunningServe, type ServeConfig } from './index';
+import { fileClaimState, startServe, type RunningServe, type ServeConfig } from './index';
 
 const running: RunningServe[] = [];
 afterEach(async () => {
@@ -113,6 +113,35 @@ describe('ark32-cli serve', () => {
         const frame = [...flightControllerReleaseFrame()];
         await until(() => rig.harness.transport.writes.some(write => write.length === frame.length && write.every((b, i) => b === frame[i])));
         await until(() => !rig.harness.transport.isOpen);
+    });
+
+    it('records the claim while it is held', async () => {
+        const marker = join(scratch(), 'claim');
+        const rig = await serve({ claimState: fileClaimState(marker) });
+        const held = () => fileClaimState(marker).isSet();
+        expect(await held()).toBe(false);
+
+        const transport = transportTo(rig.socketUrl);
+        await transport.open({ baudRate: 115200 });
+        await until(held);
+        await transport.close();
+        await rig.http('/api/bridge/release', { method: 'POST' });
+        expect(await held()).toBe(false);
+    });
+
+    it('gives the flight controller back before serving when the last run died holding the port', async () => {
+        const marker = join(scratch(), 'claim');
+        writeFileSync(marker, '1234\n');
+
+        const rig = await serve({ claimState: fileClaimState(marker) });
+
+        // What the dead run's teardown and release would have done, done before
+        // the server listened: claim, the release frame, release.
+        const frame = [...flightControllerReleaseFrame()];
+        expect(rig.harness.transport.writes.some(write => write.length === frame.length && write.every((b, i) => b === frame[i]))).toBe(true);
+        expect(rig.hooks()).toEqual(['claim', 'release']);
+        expect(await fileClaimState(marker).isSet()).toBe(false);
+        expect((await status(rig)).claimed).toBe(false);
     });
 
     it('keeps the claim after the socket closes, and gives it back on request', async () => {

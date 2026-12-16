@@ -25,7 +25,7 @@ import type { Transport } from 'am32-core/transport';
 import { listSerialPorts, openNodeTransport } from 'am32-node';
 import type { NodePortInfo } from 'am32-node/serialport-types';
 import { isBridgeUrl, type CliEnv, type EmulateRequest, type OpenPortRequest, type ServeRequest } from './env';
-import { startServe } from './serve';
+import { fileClaimState, startServe } from './serve';
 import { VERSION } from './version';
 
 /**
@@ -103,6 +103,7 @@ async function serve (request: ServeRequest): Promise<void> {
         releaseCommand: request.releaseCommand,
         releaseAfterMs: request.releaseAfterMs,
         restoreMavlink: request.restoreMavlink,
+        claimState: request.stateFile ? fileClaimState(request.stateFile) : null,
         firmware: firmwareSource(),
         loadSchema: () => loadNodeSchema({ ...firmwareSource(), log: request.log }),
         openPort: (path, baudRate, onError) => openNodeTransport({ path, baudRate, onError }),

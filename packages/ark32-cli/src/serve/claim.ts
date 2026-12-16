@@ -25,6 +25,17 @@ export interface ClaimTimers {
     clearTimeout(handle: unknown): void
 }
 
+/**
+ * A record that the claim is held, kept where the next run can see it. Only a
+ * clean release clears it, so a run killed while holding the claim leaves it
+ * behind for the next one to act on.
+ */
+export interface ClaimState {
+    set(): Promise<void>
+    clear(): Promise<void>
+    isSet(): Promise<boolean>
+}
+
 export interface ClaimOptions {
     claimCommand: string | null
     releaseCommand: string | null
@@ -32,6 +43,7 @@ export interface ClaimOptions {
     runCommand: (command: string) => Promise<CommandResult>
     /** Runs before the release command, still holding the claim. Must not throw. */
     beforeRelease?: () => Promise<void>
+    state?: ClaimState | null
     timers: ClaimTimers
     log: (message: string) => void
 }
@@ -79,6 +91,7 @@ export class ClaimManager {
                 this.options.log(`claimed the port (${command})`);
             }
             this.claimed = true;
+            await this.options.state?.set();
         });
     }
 
@@ -114,6 +127,7 @@ export class ClaimManager {
                     ? `released the port (${command})`
                     : `release command failed: ${result.output || command}`);
             }
+            await this.options.state?.clear();
         });
     }
 

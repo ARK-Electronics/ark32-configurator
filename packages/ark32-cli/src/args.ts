@@ -65,6 +65,8 @@ export interface ServeArgs {
     tty: string | null
     /** `serve --restore-mavlink`. */
     restoreMavlink: boolean
+    /** `serve --state`. */
+    stateFile: string | null
 }
 
 /**
@@ -178,6 +180,7 @@ const VALUED_FLAGS = new Set([
     '--claim-cmd',
     '--release-cmd',
     '--release-after',
+    '--state',
     '--tty'
 ]);
 
@@ -195,7 +198,7 @@ const COMMAND_FLAGS: Record<CommandName, readonly string[]> = {
     flash: ['--esc', '--hex', '--release', '--no-verify', '--allow-mcu-mismatch', '--cells'],
     reset: ['--esc'],
     'px4-setup': [],
-    serve: ['--listen', '--base', '--ui', '--device', '--exclude', '--claim-cmd', '--release-cmd', '--release-after', '--restore-mavlink'],
+    serve: ['--listen', '--base', '--ui', '--device', '--exclude', '--claim-cmd', '--release-cmd', '--release-after', '--restore-mavlink', '--state'],
     emulate: ['--tty']
 };
 
@@ -316,6 +319,9 @@ Serve flags
                            (default ${DEFAULT_RELEASE_AFTER_S})
       --restore-mavlink    before releasing, get the FC talking MAVLink on the port
                            again, and set a PX4 board's SYS_USB_AUTO back to 2
+      --state FILE         exists while the claim is held. Found at start, it means
+                           the last run died holding the port, so the FC is given
+                           back (exit, then --restore-mavlink) before serving
 
 Releases come from github.com/ARK-Electronics/ARK32; override with
 GITHUB_FIRMWARE_OWNER / GITHUB_FIRMWARE_REPO, and set GITHUB_TOKEN (or GH_TOKEN)
@@ -527,7 +533,8 @@ export function parseArgs (argv: readonly string[]): ParseResult {
         release: null,
         releaseAfterS: DEFAULT_RELEASE_AFTER_S,
         tty: null,
-        restoreMavlink: false
+        restoreMavlink: false,
+        stateFile: null
     };
     const flagsUsed = new Set<string>();
 
@@ -673,6 +680,10 @@ export function parseArgs (argv: readonly string[]): ParseResult {
             case '--tty':
                 serve.tty = value;
                 flagsUsed.add('--tty');
+                break;
+            case '--state':
+                serve.stateFile = value;
+                flagsUsed.add('--state');
                 break;
             case '--cells': {
                 const parsed = parseInteger('--cells', value, 1);

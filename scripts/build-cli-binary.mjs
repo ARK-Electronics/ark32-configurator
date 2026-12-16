@@ -139,8 +139,11 @@ if (isMac) {
     }
 }
 
-const postject = join(repo, 'node_modules', '.bin', isWindows ? 'postject.cmd' : 'postject');
-run(postject, [
+// Through node rather than the .bin shim: Node refuses to spawn Windows' postject.cmd
+// without a shell (EINVAL since its CVE-2024-27980 fix).
+const postject = join(repo, 'node_modules', 'postject', 'dist', 'cli.js');
+run(process.execPath, [
+    postject,
     exe,
     'NODE_SEA_BLOB',
     blob,

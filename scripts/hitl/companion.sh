@@ -51,12 +51,13 @@ bridge() { curl -sf --max-time 5 "$BASE/ark32-configurator/api/bridge"; }
 # does: the board answers MAVLink (each session's release hands it back to MAVLink
 # with SYS_USB_AUTO=2), so run px4-setup, which sets SYS_USB_AUTO=1 and reboots it,
 # then retry while it comes back listening for the configurator.
-PX4_SETUPS=0
+# Counted in a file: ark runs inside $(...), whose variables die with it.
+px4_setups() { wc -l < "$WORK/px4-setups" 2>/dev/null || echo 0; }
 ark() {
     local out rc
     out="$("${ARK32[@]}" -p "$BRIDGE" "$@" 2>&1)"; rc=$?
     if [ $rc -ne 0 ] && echo "$out" | grep -q 'talking MAVLink on USB'; then
-        PX4_SETUPS=$((PX4_SETUPS + 1))
+        echo setup >> "$WORK/px4-setups"
         "${ARK32[@]}" -p "$BRIDGE" px4-setup > "$WORK/px4-setup.log" 2>&1 \
             || { cat "$WORK/px4-setup.log"; return 2; }
         for _ in $(seq 15); do
@@ -104,7 +105,7 @@ echo
 echo "Connect"
 OUT="$(ark info 2>&1)"
 if echo "$OUT" | grep -qi 'variant\|motor'; then pass 'info'; note "$(echo "$OUT" | tr '\n' ' ' | cut -c1-160)"; else fail "info: $OUT"; fi
-[ "$PX4_SETUPS" -gt 0 ] && note "PX4: px4-setup ran first, and the claim held mavlink-router off through its reboot"
+[ "$(px4_setups)" -gt 0 ] && note "PX4: px4-setup ran first, and the claim held mavlink-router off through its reboot"
 check_returned 'info'
 
 echo
@@ -150,7 +151,7 @@ if [ "$BROWSER" -eq 1 ]; then
     check_returned 'browser'
 fi
 
-[ "$PX4_SETUPS" -gt 0 ] && note "PX4: $PX4_SETUPS session(s) began with px4-setup, as each one does on PX4"
+[ "$(px4_setups)" -gt 0 ] && note "PX4: $(px4_setups) session(s) began with px4-setup, as each one does on PX4"
 
 echo
 [ "$FAIL" -eq 0 ] || { echo "companion HITL: FAILED"; exit 1; }

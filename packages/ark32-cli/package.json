@@ -1,6 +1,6 @@
 {
     "name": "@ark/ark32-cli",
-    "version": "0.1.0",
+    "version": "1.0.0",
     "type": "module",
     "description": "ark32-cli -- headless configurator for AM32 ESCs behind a flight controller.",
     "license": "MIT",

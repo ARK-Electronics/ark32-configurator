@@ -89,6 +89,18 @@ export interface FcQuirks {
     readonly entersFourWayOnBareEscape: boolean;
 
     /**
+     * The first valid MSP command locks the port to the ESC passthrough
+     * (AP:1268-1273), and with `SERVO_BLH_TMOUT` at its default of 0 only
+     * `cmd_InterfaceExit` unlocks it (AP:1022-1025, 1360-1362). A session that
+     * never sent one, such as an `info`, would leave MAVLink dead on the port
+     * until a reboot, so a disconnect sends the release frame (`release.ts`).
+     *
+     * False for generic: PX4 identifies as an unknown FC, and its session ends
+     * with a reboot.
+     */
+    readonly mspLocksPort: boolean;
+
+    /**
      * An unhandled MSP command draws a `$M!` error frame (BFm:4406-4408) rather
      * than silence (AP:601-604). Both shapes must fail rather than parse as
      * data -- audit **D**, closed in `framing/msp.ts`.
@@ -117,6 +129,7 @@ export const ARDUPILOT_QUIRKS: FcQuirks = {
     mavlinkIdleMs: 4000,
     mspInPassthrough: 'exits-passthrough',
     entersFourWayOnBareEscape: true,
+    mspLocksPort: true,
     mspErrorFrames: false,
     readSetAddressFailureAcksOk: true,
     fcVariantIds: ['ARDU']
@@ -133,6 +146,7 @@ export const BETAFLIGHT_QUIRKS: FcQuirks = {
     mavlinkIdleMs: 0,
     mspInPassthrough: 'ignored',
     entersFourWayOnBareEscape: false,
+    mspLocksPort: false,
     mspErrorFrames: true,
     readSetAddressFailureAcksOk: false,
     fcVariantIds: ['BTFL', 'INAV', 'CLFL', 'EMUF']
@@ -149,6 +163,7 @@ export const GENERIC_QUIRKS: FcQuirks = {
     mavlinkIdleMs: 4000,
     mspInPassthrough: 'ignored',
     entersFourWayOnBareEscape: false,
+    mspLocksPort: false,
     mspErrorFrames: false,
     readSetAddressFailureAcksOk: true,
     fcVariantIds: []

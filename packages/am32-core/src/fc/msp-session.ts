@@ -324,6 +324,14 @@ export class MspSession {
     }
 
     /**
+     * Unlock an ArduPilot port that MSP locked to the ESC passthrough. See
+     * {@link FcQuirks.mspLocksPort}.
+     */
+    release (): Promise<void> {
+        return this.escapeFourWay();
+    }
+
+    /**
      * Send one `cmd_InterfaceExit` and ignore whatever comes back.
      *
      * Encoded here as raw bytes rather than through `esc/fourway-session.ts`

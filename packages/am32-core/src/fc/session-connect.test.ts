@@ -29,6 +29,7 @@ import { Link } from '../link/link';
 import { Am32Session } from '../session';
 import type { Transport } from '../transport';
 import { MspSession } from './msp-session';
+import { flightControllerReleaseFrame } from './release';
 import {
     ARDUPILOT_QUIRKS,
     BETAFLIGHT_QUIRKS,
@@ -131,6 +132,12 @@ const BETAFLIGHT_REPLIES = {
     [MSP_COMMANDS.MSP_MOTOR_CONFIG]: [232, 3, 208, 7, 232, 3, 4, 14, 0, 0]
 };
 
+const ARDUPILOT_REPLIES = {
+    [MSP_COMMANDS.MSP_API_VERSION]: [0, 1, 42],
+    [MSP_COMMANDS.MSP_FC_VARIANT]: [0x41, 0x52, 0x44, 0x55], // 'ARDU'
+    [MSP_COMMANDS.MSP_MOTOR_CONFIG]: [232, 3, 208, 7, 232, 3, 4, 0, 0, 0]
+};
+
 /**
  * Advance the virtual clock until `work` settles.
  *
@@ -209,6 +216,13 @@ describe('FC quirks', () => {
         expect(ARDUPILOT_QUIRKS.mavlinkIdleMs).toBe(4000);
         expect(BETAFLIGHT_QUIRKS.mspAvailableImmediately).toBe(true);
         expect(BETAFLIGHT_QUIRKS.mavlinkIdleMs).toBe(0);
+    });
+
+    it('records that only ArduPilot locks its port to the passthrough on MSP', () => {
+        expect(ARDUPILOT_QUIRKS.mspLocksPort).toBe(true);
+        expect(BETAFLIGHT_QUIRKS.mspLocksPort).toBe(false);
+        // PX4 answers MSP_FC_VARIANT with 'PX4 ' and lands here; its session ends with a reboot.
+        expect(GENERIC_QUIRKS.mspLocksPort).toBe(false);
     });
 
     it('records that MSP in passthrough is destructive on ArduPilot, not merely useless', () => {
@@ -415,6 +429,38 @@ describe('Am32Session guards', () => {
         expect(session.state).toBe('disconnected');
         expect(transport.isOpen).toBe(false);
         await expect(session.connect()).rejects.toBeInstanceOf(SessionError);
+    });
+
+    it('hands an ArduPilot port back to MAVLink when a session that only connected disconnects', async () => {
+        const clock = new VirtualClock(0);
+        const transport = new ScriptedTransport(clock);
+        const replies = mspReplies(ARDUPILOT_REPLIES);
+        transport.respond = request => fourWayFrame(request)
+            ? encodeFourWayResponse(FOUR_WAY_COMMANDS.cmd_InterfaceExit, [0], FOUR_WAY_ACK.ACK_OK)
+            : replies(request);
+        const session = new Am32Session({ transport, clock });
+
+        await drive(clock, session.connect());
+        expect(transport.fourWayCommands).toEqual([]);
+        await drive(clock, session.disconnect());
+
+        // The zeros finish any frame ArduPilot's 4-way parser was partway through.
+        expect(transport.fourWayCommands).toEqual([FOUR_WAY_COMMANDS.cmd_InterfaceExit]);
+        expect(transport.writes.at(-1)).toEqual(flightControllerReleaseFrame());
+        expect(transport.isOpen).toBe(false);
+    });
+
+    it('sends Betaflight nothing at disconnect after a session that only connected', async () => {
+        const clock = new VirtualClock(0);
+        const transport = new ScriptedTransport(clock);
+        transport.respond = mspReplies(BETAFLIGHT_REPLIES);
+        const session = new Am32Session({ transport, clock });
+
+        await drive(clock, session.connect());
+        const sent = transport.writes.length;
+        await drive(clock, session.disconnect());
+
+        expect(transport.writes).toHaveLength(sent);
     });
 
     it('emits state transitions and log lines a client can mirror', async () => {

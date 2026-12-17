@@ -1,3 +1,4 @@
+import { apiPath } from './api-path';
 import { validateSchema } from 'am32-core/eeprom/schema';
 import { bundledSchemaInfo } from 'am32-core/eeprom/schema-loader';
 import type { LoadedSchema } from 'am32-core/eeprom/schema-loader';
@@ -5,7 +6,7 @@ import type { LoadedSchema } from 'am32-core/eeprom/schema-loader';
 /** Server owns release discovery and persistent checksum caching. */
 export async function loadUiSchema (): Promise<LoadedSchema> {
     try {
-        const response = await fetch('/api/eeprom-schema', { signal: AbortSignal.timeout(5000) });
+        const response = await fetch(apiPath('/api/eeprom-schema'), { signal: AbortSignal.timeout(5000) });
         if (!response.ok) {
             throw new Error(`Schema fetch failed: ${response.status}`);
         }

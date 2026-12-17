@@ -12,7 +12,7 @@
  * the host's logic.
  */
 
-import { VirtualClock } from 'am32-core/clock';
+import { VirtualClock, type Clock } from 'am32-core/clock';
 import { SimEsc, type SimEscOptions } from './esc';
 import { SimFc, type SimFcOptions } from './fc';
 import { SimTransport } from './transport';
@@ -34,8 +34,8 @@ export interface SimHarnessOptions {
     battery?: SimFcOptions['battery']
 }
 
-export interface SimHarness {
-    clock: VirtualClock
+export interface SimHarness<C extends Clock = VirtualClock> {
+    clock: C
     fc: SimFc
     escs: SimEsc[]
     transport: SimTransport
@@ -44,7 +44,19 @@ export interface SimHarness {
 }
 
 export function createSimHarness (options: SimHarnessOptions = {}): SimHarness {
-    const clock = new VirtualClock(options.startAt ?? 0);
+    return buildHarness(new VirtualClock(options.startAt ?? 0), options);
+}
+
+/**
+ * The same rig on a clock of the caller's. `ark32-cli serve --sim` passes the system
+ * clock, because its host is a browser whose session keeps real time and cannot
+ * be driven.
+ */
+export function createSimHarnessOn<C extends Clock> (clock: C, options: SimHarnessOptions = {}): SimHarness<C> {
+    return buildHarness(clock, options);
+}
+
+function buildHarness<C extends Clock> (clock: C, options: SimHarnessOptions): SimHarness<C> {
     const escs = options.escs ??
         Array.from({ length: options.escCount ?? 4 }, () => new SimEsc(options.esc));
 

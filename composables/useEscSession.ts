@@ -37,7 +37,17 @@ import {
     type ProgressEvent
 } from 'am32-core/session';
 import type { EscData } from 'am32-core/mcu';
+import type { Transport } from 'am32-core/transport';
 import { WebSerialTransport } from 'am32-web';
+import { WebSocketTransport, type WebSocketLike } from 'am32-ws';
+
+/**
+ * What Connect opens: a port this browser holds, or the flight controller on the
+ * companion computer that served the page, through `ark32-cli serve`'s bridge.
+ */
+export type FcPort = SerialPort | { bridge: string };
+
+const isBridge = (port: FcPort): port is { bridge: string } => 'bridge' in port;
 
 /**
  * The live session, its store subscriptions, and the operation in flight.
@@ -203,16 +213,24 @@ export const useEscSession = () => {
      * `pickPort` opens the browser's port chooser, for the toast that sends the
      * pilot to an ArduPilot board's other USB port.
      */
-    const connect = (port: SerialPort, baudRate: number, pickPort?: () => unknown): Promise<boolean> =>
+    const transportFor = (port: FcPort, onError?: (error: Error) => void): Transport => (isBridge(port)
+        ? new WebSocketTransport({
+            url: port.bridge,
+            createSocket: url => new WebSocket(url) as unknown as WebSocketLike,
+            log: logStore.log,
+            onError
+        })
+        : new WebSerialTransport(port, { log: logStore.log, onError }));
+
+    const connect = (port: FcPort, baudRate: number, pickPort?: () => unknown): Promise<boolean> =>
         exclusive('the connect', () => connectImpl(port, baudRate, pickPort), () => false);
 
-    const connectImpl = async (port: SerialPort, baudRate: number, pickPort?: () => unknown): Promise<boolean> => {
+    const connectImpl = async (port: FcPort, baudRate: number, pickPort?: () => unknown): Promise<boolean> => {
         await disconnect({ quiet: true });
 
-        const transport = new WebSerialTransport(port, {
-            log: logStore.log,
-            onError: (error: Error) => logStore.logError(`Serial read failed: ${error.message}`)
-        });
+        const transport = transportFor(port, (error: Error) => logStore.logError(
+            isBridge(port) ? `Connection to the flight controller lost: ${error.message}` : `Serial read failed: ${error.message}`
+        ));
         // The session opens the transport itself, so the baud rate the user picked
         // has to reach it here rather than at an `open()` call site.
         const schemaInfo = await refreshUiSchema();
@@ -252,6 +270,18 @@ export const useEscSession = () => {
                         'parameter, which stays set, and reboots the flight controller.',
                     actions: [{ label: 'Set it up', click: () => setUpPx4(port, baudRate) }]
                 });
+            } else if (error instanceof SessionError && error.ardupilotMavlinkOnly && isBridge(port)) {
+                // One USB port on a companion's flight controller, so there is no
+                // other port to try.
+                logStore.logError(message(error));
+                toast.add({
+                    id: `ardupilot-port-${Date.now()}`,
+                    title: 'ArduPilot isn\'t passing through to the ESCs',
+                    color: 'orange',
+                    timeout: 0,
+                    description: 'It kept answering MAVLink on its USB port. Set SERVO_BLH_AUTO to 1 in your ground ' +
+                        'station, reboot the flight controller, and connect again.'
+                });
             } else if (error instanceof SessionError && error.ardupilotMavlinkOnly) {
                 logStore.logError(message(error));
                 toast.add({
@@ -265,6 +295,8 @@ export const useEscSession = () => {
                     // The toast sits over the port controls, so the way out has to be on it.
                     ...(pickPort ? { actions: [{ label: 'Pick another port', click: () => pickPort() }] } : {})
                 });
+            } else if (error instanceof SessionError && error.reason === 'transport' && isBridge(port)) {
+                surface('Could not reach the flight controller', error);
             } else if (error instanceof SessionError && error.reason === 'transport') {
                 surface('Error', error);
                 toast.add({
@@ -284,11 +316,11 @@ export const useEscSession = () => {
      * Set a PX4 board's USB port to auto-detect and reboot it, on a session of its
      * own: the connect that found the port talking MAVLink has already let go of it.
      */
-    const setUpPx4 = (port: SerialPort, baudRate: number): Promise<boolean> =>
+    const setUpPx4 = (port: FcPort, baudRate: number): Promise<boolean> =>
         exclusive('the PX4 setup', async () => {
             await disconnect({ quiet: true });
             const session = new Am32Session({
-                transport: new WebSerialTransport(port, { log: logStore.log }),
+                transport: transportFor(port),
                 baudRate
             });
             mirror(session);

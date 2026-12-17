@@ -1,7 +1,13 @@
 <template>
   <div class="min-w-[350px]">
     <div class="p-4 grid grid-cols-1 gap-2">
-      <div class="flex flex-column gap-2">
+      <div v-if="bridge.enabled" class="text-sm" data-testid="bridge-device">
+        Flight controller on this device<span v-if="bridge.status?.simulated"> (simulated)</span>
+        <div v-if="bridge.unreachable" class="text-red-500">
+          The ESC configurator service on this device is not answering.
+        </div>
+      </div>
+      <div v-else class="flex flex-column gap-2">
         <USelectMenu v-model="serialStore.selectedDevice" class="flex-grow" :disabled="serialStore.hasConnection" :options="serialStore.pairedDevicesOptions" placeholder="Select device" />
         <USelectMenu
           v-model="baudrate"
@@ -11,14 +17,20 @@
         />
       </div>
       <div class="flex justify-between gap-2">
-        <UButton size="2xs" @click="requestSerialDevices">
+        <UButton v-if="!bridge.enabled" size="2xs" @click="requestSerialDevices">
           Port select
         </UButton>
-        <UButton v-if="!serialStore.hasConnection" :disabled="serialStore.selectedDevice.id === '-1' || escStore.isBusy" :loading="escStore.isBusy" size="2xs" @click="connectToDevice">
+        <UButton v-if="!serialStore.hasConnection" :disabled="(!bridge.enabled && serialStore.selectedDevice.id === '-1') || escStore.isBusy" :loading="escStore.isBusy" size="2xs" @click="connectToDevice">
           Connect
         </UButton>
         <UButton v-else size="2xs" color="red" @click="disconnectFromDevice">
           Disconnect
+        </UButton>
+      </div>
+      <div v-if="bridge.enabled && bridgeNote" class="text-xs text-gray-400 max-w-[350px]" data-testid="bridge-note">
+        {{ bridgeNote }}
+        <UButton v-if="bridgeCanRelease" size="2xs" variant="link" :padded="false" @click="bridge.release()">
+          Resume now
         </UButton>
       </div>
       <div class="flex gap-4 pt-2">
@@ -410,6 +422,7 @@ import { pageState } from 'am32-core/eeprom/page-state';
 import { findFirmwareAsset } from 'am32-core/releases';
 import db from '~/src/db';
 import { NO_DEVICE } from '~/stores/serial';
+import { apiPath, bridgeSocketUrl } from '~/utils/api-path';
 
 /**
  * UI and store mirroring only.
@@ -426,6 +439,34 @@ const serialStore = useSerialStore();
 const escStore = useEscStore();
 const { logError } = useLogStore();
 const escSession = useEscSession();
+const bridge = useBridgeStore();
+
+/**
+ * What the bridge is doing to the device's other users of the port. Connecting
+ * stops its MAVLink router, so a ground station loses the vehicle until the
+ * claim is given back.
+ */
+const now = useNow({ interval: 1000 });
+const bridgeNote = computed(() => {
+    const status = bridge.status;
+    if (!status || status.simulated) {
+        return '';
+    }
+    if (status.connected) {
+        return 'MAVLink on this device is paused while you are connected.';
+    }
+    if (status.claimed && status.releaseAt !== null) {
+        const seconds = Math.max(0, Math.ceil((status.releaseAt - now.value.getTime()) / 1000));
+        return `MAVLink on this device resumes in ${seconds} s.`;
+    }
+    if (status.claimed) {
+        // Between the last client leaving and the release: on PX4 this waits out
+        // the reboot that ends the session, then sets SYS_USB_AUTO back to 2.
+        return 'MAVLink on this device resumes shortly.';
+    }
+    return 'Connecting pauses MAVLink on this device (ground stations lose the vehicle) until you disconnect.';
+});
+const bridgeCanRelease = computed(() => !!bridge.status?.claimed && !bridge.status.connected && !serialStore.hasConnection);
 
 // PX4 boards with ESC passthrough (`esc_4way`) enumerate as ARK (0x3185), Auterion's
 // FMU-v6XRT builds (0x3643) and NXP (0x1FC9); ArduPilot and Betaflight use 0x1209 and 0x0483.
@@ -630,11 +671,16 @@ const fetchPairedDevices = async () => {
     }
 };
 
-fetchPairedDevices();
-
-useIntervalFn(() => {
+if (bridge.enabled) {
+    bridge.refresh();
+    useIntervalFn(() => bridge.refresh(), 2000);
+} else {
     fetchPairedDevices();
-}, 500);
+
+    useIntervalFn(() => {
+        fetchPairedDevices();
+    }, 500);
+}
 
 const connectToDevice = async () => {
     const router = useRouter();
@@ -642,6 +688,13 @@ const connectToDevice = async () => {
         router.push({
             path: '/configurator'
         });
+    }
+
+    if (bridge.enabled) {
+        // A USB CDC port ignores the baud rate, and the bridge opens it at this one.
+        await escSession.connect({ bridge: bridgeSocketUrl() }, 115200);
+        await bridge.refresh();
+        return;
     }
 
     const port = serialStore.selectedPort();
@@ -658,6 +711,9 @@ const connectToDevice = async () => {
 
 const disconnectFromDevice = async () => {
     await escSession.disconnect();
+    // Done with the flight controller, so its MAVLink router can have the port
+    // back now rather than after the bridge's grace period.
+    await bridge.release();
 };
 
 /**
@@ -751,7 +807,7 @@ const startModalFlash = async () => {
                 return;
             }
 
-            const text = await (await fetch(url)).text();
+            const text = await (await fetch(apiPath(url))).text();
             await db.downloads.add({ url, text });
             await startFlash(text);
         } catch (error: any) {
@@ -838,11 +894,11 @@ const fetchDefaultSettingsImage = async (
     version: number
 ): Promise<Uint8Array | null> => {
     try {
-        const url = await fetch(`/api/eeprom/${fileName}?version=${version}`).then((res) => {
+        const url = await fetch(apiPath(`/api/eeprom/${fileName}?version=${version}`)).then((res) => {
             if (res.status === 200) {
                 return res.text();
             }
-            return fetch(`/api/eeprom/DEFAULT?version=${version}`)
+            return fetch(apiPath(`/api/eeprom/DEFAULT?version=${version}`))
                 .then(fallback => (fallback.status === 200 ? fallback.text() : null));
         });
         if (!url) {

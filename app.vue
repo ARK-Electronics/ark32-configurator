@@ -45,7 +45,13 @@ const { log, logError } = useLogStore();
 // `useEscSession`, which owns one `Am32Session` and the transport under it. The
 // two singletons that used to be primed here were the app's second protocol
 // implementation, deleted in block 5 of issue #3.
-if (import.meta.client && typeof navigator !== 'undefined' && 'serial' in navigator) {
+const bridge = useBridgeStore();
+if (bridge.enabled) {
+    // Served by a companion computer: the flight controller is on its USB and
+    // the session reaches it through the bridge, so Web Serial plays no part.
+    serialStore.hasSerial = true;
+    log('initializing...');
+} else if (import.meta.client && typeof navigator !== 'undefined' && 'serial' in navigator) {
     serialStore.hasSerial = true;
 
     log('initializing...');

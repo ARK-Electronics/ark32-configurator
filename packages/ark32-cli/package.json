@@ -1,6 +1,6 @@
 {
     "name": "@ark/ark32-cli",
-    "version": "0.1.0",
+    "version": "1.0.0",
     "type": "module",
     "description": "ark32-cli -- headless configurator for AM32 ESCs behind a flight controller.",
     "license": "MIT",
@@ -31,6 +31,7 @@
     "//dependencies": [
         "serialport is the only runtime dependency, and it is the only one that can be:",
         "am32-core, am32-node and am32-sim are workspace packages that are never",
+        "ws (the bridge's WebSocket client and server) is inlined the same way.",
         "published, and esbuild inlines their TypeScript source into dist/ark32-cli.mjs.",
         "serialport stays external because it is an N-API addon and no bundler can",
         "inline a .node binding -- see packages/am32-node/src/serialport-loader.ts."
@@ -39,8 +40,11 @@
         "serialport": "^13.0.0"
     },
     "devDependencies": {
+        "@types/ws": "^8.18.1",
         "am32-core": "workspace:*",
         "am32-node": "workspace:*",
-        "am32-sim": "workspace:*"
+        "am32-sim": "workspace:*",
+        "am32-ws": "workspace:*",
+        "ws": "^8.18.3"
     }
 }

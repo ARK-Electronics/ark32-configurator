@@ -22,7 +22,7 @@
  * `AGENTS.md` forbids `npm install` in this repo, and it does not need one:
  * `@serialport/bindings-cpp` ships prebuilds for *every* target inside its own
  * tarball (`prebuilds/linux-x64`, `darwin-x64+arm64`, `win32-x64`, ...), so the
- * copy Yarn already installed is correct for all five. That also means this script
+ * copy Yarn already installed is correct for every target. That also means this script
  * needs no network and no compiler.
  *
  * ## Why `require` is not enough inside a SEA
@@ -48,8 +48,9 @@ import {
     writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stageRuntime } from './stage-runtime.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = dirname(here);
@@ -61,7 +62,7 @@ const SENTINEL_FUSE = 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2';
 const outIndex = process.argv.indexOf('--out');
 const outDir = outIndex === -1
     ? join(pkgDir, 'dist', 'standalone')
-    : join(process.cwd(), process.argv[outIndex + 1] ?? 'standalone');
+    : resolve(process.argv[outIndex + 1] ?? 'standalone');
 
 const isWindows = process.platform === 'win32';
 const isMac = process.platform === 'darwin';
@@ -138,8 +139,11 @@ if (isMac) {
     }
 }
 
-const postject = join(repo, 'node_modules', '.bin', isWindows ? 'postject.cmd' : 'postject');
-run(postject, [
+// Through node rather than the .bin shim: Node refuses to spawn Windows' postject.cmd
+// without a shell (EINVAL since its CVE-2024-27980 fix).
+const postject = join(repo, 'node_modules', 'postject', 'dist', 'cli.js');
+run(process.execPath, [
+    postject,
     exe,
     'NODE_SEA_BLOB',
     blob,
@@ -153,46 +157,7 @@ if (isMac) {
 
 // ---- 4. stage the native runtime beside it ---------------------------------
 
-/**
- * Copy `serialport` and its transitive dependencies out of the repo's own
- * `node_modules`.
- *
- * Resolved from the hoisted root rather than by `require.resolve`, because a
- * nested copy would be missed and a hoisted one found twice. Optional and peer
- * dependencies are skipped: `serialport`'s tree has none that matter at runtime,
- * and following them would drag in build tooling.
- */
-function stageRuntime (rootPackage, destination) {
-    const seen = new Set();
-    const queue = [rootPackage];
-
-    while (queue.length > 0) {
-        const name = queue.shift();
-        if (seen.has(name)) {
-            continue;
-        }
-        seen.add(name);
-
-        const from = join(repo, 'node_modules', name);
-        const manifestPath = join(from, 'package.json');
-        if (!existsSync(manifestPath)) {
-            throw new Error(
-                `${name} is not in node_modules. Run 'yarn install' before building the binary.`
-            );
-        }
-
-        cpSync(from, join(destination, name), { recursive: true, dereference: true });
-
-        const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-        for (const dependency of Object.keys(manifest.dependencies ?? {})) {
-            queue.push(dependency);
-        }
-    }
-
-    return [...seen].sort();
-}
-
-const staged = stageRuntime('serialport', join(outDir, 'node_modules'));
+const staged = stageRuntime(repo, 'serialport', join(outDir, 'node_modules'));
 
 // ---- 5. a README, because an archive with two things in it needs one -------
 

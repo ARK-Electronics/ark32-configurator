@@ -29,7 +29,7 @@
                             "message": "issue #3 section 7.2: the link layer, its retries and its timeout policy live below the session layer. Reach the wire through Am32Session, via useEscSession()."
                         },
                         {
-                            "group": ["am32-web", "am32-web/*", "am32-sim", "am32-sim/*"],
+                            "group": ["am32-web", "am32-web/*", "am32-ws", "am32-ws/*", "am32-sim", "am32-sim/*"],
                             "message": "issue #3 section 7.2: transports are constructed once, in composables/useEscSession.ts. A component must not know which transport it is on."
                         }
                     ]

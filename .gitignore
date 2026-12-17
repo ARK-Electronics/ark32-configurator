@@ -32,3 +32,7 @@ stack.env
 packages/am32-core/src/eeprom/*.generated.ts
 # Python bytecode from the optional firmware integration runner.
 __pycache__/
+
+# Playwright
+/test-results/
+/playwright-report/

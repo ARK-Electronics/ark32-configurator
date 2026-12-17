@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { VirtualClock } from '../clock';
 import type { Transport } from '../transport';
-import { encodeParamSetInt32, encodeRebootCommand, findHeartbeat, parseMavlink, setUpPx4UsbForPassthrough } from './mavlink';
+import { encodeGcsHeartbeat, encodeParamSetInt32, encodeRebootCommand, findHeartbeat, handBackUsbMavlink, parseMavlink, setUpPx4UsbForPassthrough } from './mavlink';
 
 // Reference frames from pymavlink 2.4 (common dialect, MAVLink 2).
 const PX4_HEARTBEAT = Uint8Array.from([0xFD, 0x09, 0x00, 0x00, 0x07, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x0C, 0x51, 0x03, 0x03, 0x5D, 0x4A]);
@@ -124,5 +124,129 @@ describe('setUpPx4UsbForPassthrough', () => {
 
         await expect(settle(clock, setUpPx4UsbForPassthrough(port, { clock }))).rejects.toThrow(/refused to reboot/);
         expect(port.writes.filter(frame => frame[7] === 76)).toHaveLength(5);
+    });
+});
+
+/** A MAVLink 2 frame from system 1, component 1, as a flight controller sends it. */
+function fcFrame (messageId: number, body: number[], crcExtra: number): Uint8Array {
+    while (body.length > 1 && body[body.length - 1] === 0) {
+        body = body.slice(0, -1);
+    }
+    const header = [0xFD, body.length, 0x00, 0x00, 0x07, 0x01, 0x01, messageId & 0xFF, 0x00, 0x00];
+    let crc = 0xFFFF;
+    const add = (b: number) => {
+        let t = b ^ (crc & 0xFF);
+        t = (t ^ (t << 4)) & 0xFF;
+        crc = ((crc >> 8) ^ (t << 8) ^ (t << 3) ^ (t >> 4)) & 0xFFFF;
+    };
+    [...header.slice(1), ...body].forEach(add);
+    add(crcExtra);
+    return Uint8Array.from([...header, ...body, crc & 0xFF, crc >> 8]);
+}
+
+const heartbeatFrom = (autopilot: number) => fcFrame(0, [0, 0, 0, 0, 2, autopilot, 0, 3, 3], 50);
+
+function paramValueFrame (name: string, value: number): Uint8Array {
+    const bytes = new Uint8Array(25);
+    new DataView(bytes.buffer).setInt32(0, value, true);
+    bytes[4] = 1;
+    bytes.set(Array.from(name, c => c.charCodeAt(0)), 8);
+    bytes[24] = 6;
+    return fcFrame(22, [...bytes], 220);
+}
+
+/**
+ * A PX4 USB port on `SYS_USB_AUTO=1` after boot: silent until a host sends a
+ * heartbeat, then MAVLink, answering PARAM_SET with the value it was given.
+ */
+class SniffingPort implements Transport {
+    isOpen = true;
+    readonly writes: Uint8Array[] = [];
+    talking = false;
+    usbAuto = 1;
+    private readonly listeners = new Set<(chunk: Uint8Array) => void>();
+    private readonly clock: VirtualClock;
+    private readonly autopilot: number;
+    private readonly ignoreParamSet: boolean;
+
+    constructor (clock: VirtualClock, autopilot = 12, ignoreParamSet = false) {
+        this.clock = clock;
+        this.autopilot = autopilot;
+        this.ignoreParamSet = ignoreParamSet;
+    }
+
+    open (): Promise<void> { return Promise.resolve(); }
+    close (): Promise<void> { return Promise.resolve(); }
+    onData (cb: (chunk: Uint8Array) => void): () => void {
+        this.listeners.add(cb);
+        return () => { this.listeners.delete(cb); };
+    }
+
+    write (data: Uint8Array): Promise<void> {
+        this.writes.push(data.slice());
+        const messageId = data[7];
+        if (messageId === 0 && !this.talking) {
+            this.talking = true;
+            const beat = () => {
+                this.emit(heartbeatFrom(this.autopilot));
+                this.clock.setTimeout(beat, 1000);
+            };
+            this.clock.setTimeout(beat, 300);
+        } else if (messageId === 23 && this.talking && !this.ignoreParamSet) {
+            this.usbAuto = new DataView(data.buffer, data.byteOffset + 10).getInt32(0, true);
+            this.clock.setTimeout(() => this.emit(paramValueFrame('SYS_USB_AUTO', this.usbAuto)), 20);
+        }
+        return Promise.resolve();
+    }
+
+    private emit (bytes: Uint8Array) {
+        for (const listener of [...this.listeners]) {
+            listener(bytes);
+        }
+    }
+}
+
+describe('handBackUsbMavlink', () => {
+    it('sends the ground station heartbeat pymavlink does', () => {
+        expect([...encodeGcsHeartbeat(3)]).toEqual([...GCS_HEARTBEAT]);
+    });
+
+    it('wakes a sniffing PX4 with a heartbeat and sets SYS_USB_AUTO back to 2', async () => {
+        const clock = new VirtualClock();
+        const port = new SniffingPort(clock);
+        const result = await settle(clock, handBackUsbMavlink(port, { clock, timeoutMs: 10_000 }));
+
+        expect(result).toEqual({ autopilot: 12, restored: true });
+        expect(port.usbAuto).toBe(2);
+        // A ground station's heartbeat, which the sniffer takes and findHeartbeat skips.
+        expect(port.writes[0]?.[7]).toBe(0);
+        expect(findHeartbeat(port.writes[0] as Uint8Array)).toBeNull();
+    });
+
+    it('leaves another autopilot alone once it talks MAVLink', async () => {
+        const clock = new VirtualClock();
+        const port = new SniffingPort(clock, 3);
+        const result = await settle(clock, handBackUsbMavlink(port, { clock, timeoutMs: 10_000 }));
+
+        expect(result).toEqual({ autopilot: 3, restored: false });
+        expect(port.writes.every(w => w[7] === 0)).toBe(true);
+    });
+
+    it('fails when nothing answers in time', async () => {
+        const clock = new VirtualClock();
+        const silent: Transport = {
+            isOpen: true,
+            open: () => Promise.resolve(),
+            close: () => Promise.resolve(),
+            write: () => Promise.resolve(),
+            onData: () => () => {}
+        };
+        await expect(settle(clock, handBackUsbMavlink(silent, { clock, timeoutMs: 3000 }))).rejects.toThrow('no MAVLink heartbeat');
+    });
+
+    it('fails when PX4 does not echo the parameter', async () => {
+        const clock = new VirtualClock();
+        const port = new SniffingPort(clock, 12, true);
+        await expect(settle(clock, handBackUsbMavlink(port, { clock, timeoutMs: 10_000 }))).rejects.toThrow('did not acknowledge');
     });
 });

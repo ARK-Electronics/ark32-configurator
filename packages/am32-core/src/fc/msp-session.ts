@@ -23,7 +23,6 @@ import { SessionError, describeError } from '../errors';
 import type { LogLevel } from '../events';
 import {
     FOUR_WAY_COMMANDS,
-    encodeFourWayRequest,
     isCompleteFourWayFrame
 } from '../framing/fourway';
 import {
@@ -37,7 +36,8 @@ import type { Link } from '../link/link';
 import { DEFAULT_TIMEOUT_POLICY, TimeoutPolicy } from '../link/timeout-policy';
 import { decodeBytes } from '../text';
 import { MAV_AUTOPILOT_ARDUPILOTMEGA, MAV_AUTOPILOT_PX4, findHeartbeat } from './mavlink';
-import { GENERIC_QUIRKS, quirksForFcVariantId, type FcQuirks } from './quirks';
+import { ARDUPILOT_QUIRKS, GENERIC_QUIRKS, quirksForFcVariantId, type FcQuirks } from './quirks';
+import { flightControllerReleaseFrame } from './release';
 
 export interface FcApiVersion {
     /** MSP protocol version -- 0 on both firmwares today. */
@@ -108,6 +108,9 @@ export interface MspSessionOptions {
 const DEFAULT_RETRIES = 2;
 const DEFAULT_IDLE_WINDOW_MS = 8000;
 const DEFAULT_POLL_INTERVAL_MS = 250;
+
+/** How often a connect still polling for MSP sends the 4-way escape again. */
+const ESCAPE_REPEAT_MS = 2000;
 
 /** `MSP_FC_VARIANT` is four raw ASCII bytes: no NUL, no length prefix. */
 const FC_VARIANT_LENGTH = 4;
@@ -193,7 +196,11 @@ export class MspSession {
      *     unanswered (serial_4way.c:453-461) until `cmd_InterfaceExit`. One exit
      *     frame is much cheaper than concluding "no FC".
      *  3. **Poll through the idle window.** Only ArduPilot needs this, and only
-     *     when a GCS has been on the port recently.
+     *     when a GCS has been on the port recently. The escape in step 2 went
+     *     into ArduPilot's MAVLink parser while that window was shut, so it is
+     *     sent again once the window must have opened: an ArduPilot left partway
+     *     through a 4-way frame takes every probe as that frame's parameters
+     *     until the escape's zeros finish it (see `release.ts`).
      */
     async connect (): Promise<FcInfo> {
         const startedAt = this.clock.now();
@@ -326,8 +333,8 @@ export class MspSession {
      * something to wait for.
      */
     private async escapeFourWay (): Promise<void> {
-        // `2F 34 0000 01 00 <crc16>` -- cmd_InterfaceExit, one zero param.
-        await this.link.request(encodeFourWayRequest(FOUR_WAY_COMMANDS.cmd_InterfaceExit), {
+        // Zeros, then `2F 34 0000 01 00 <crc16>` -- cmd_InterfaceExit, one zero param.
+        await this.link.request(flightControllerReleaseFrame(), {
             probe: isCompleteFourWayFrame,
             timeout: this.policy.forFourWay(FOUR_WAY_COMMANDS.cmd_InterfaceExit),
             retries: 1,
@@ -354,9 +361,17 @@ export class MspSession {
      */
     private async pollUntilMspAnswers (startedAt: number): Promise<MspFrame | null> {
         const deadline = startedAt + this.idleWindowMs;
+        // The port was handed over before connect started, so the last MAVLink
+        // frame the FC read is older than `startedAt`.
+        let escapeAt = startedAt + ARDUPILOT_QUIRKS.mavlinkIdleMs;
 
         while (this.clock.now() < deadline) {
             await this.clock.sleep(this.pollIntervalMs);
+            if (this.clock.now() >= escapeAt) {
+                await this.ensureOpen();
+                await this.escapeFourWay();
+                escapeAt = this.clock.now() + ESCAPE_REPEAT_MS;
+            }
             const frame = await this.probe();
             if (frame) {
                 this.log('info', `MSP answered after ${this.clock.now() - startedAt}ms`);

@@ -18,6 +18,7 @@
 import type { LoadedSchema } from 'am32-core/eeprom/schema-loader';
 import type { Transport } from 'am32-core/transport';
 import type { NodePortInfo } from 'am32-node/serialport-types';
+import type { SimEndpoint } from 'am32-sim/transport';
 
 export interface OpenPortRequest {
     path: string
@@ -38,6 +39,38 @@ export interface FirmwareSource {
     repo: string
     /** Sent as a bearer token when set. GitHub's anonymous rate limit is 60/hr. */
     token: string | null
+}
+
+/** `-p ws://...`: a flight controller behind `ark32-cli serve` rather than a local port. */
+export const isBridgeUrl = (port: string | null): boolean => port !== null && /^wss?:\/\//.test(port);
+
+/** Everything `ark32-cli serve` needs, decided from the command line. */
+export interface ServeRequest {
+    host: string
+    port: number
+    base: string
+    /** Null means the `ui` directory beside the binary, if it has one. */
+    uiDir: string | null
+    /** The FC's port as a glob, or null when `sim` is set. */
+    device: { pattern: string, exclude: string[] } | null
+    /** The simulated FC, for `serve --sim`. */
+    sim: { transport: Transport, description: string } | null
+    claimCommand: string | null
+    releaseCommand: string | null
+    releaseAfterMs: number
+    /** Hand the port back talking MAVLink, PX4 on `SYS_USB_AUTO=2`, before the release command. */
+    restoreMavlink: boolean
+    /** Exists while the claim is held; see `serve/index.ts`. */
+    stateFile: string | null
+    log: (message: string) => void
+}
+
+/** `ark32-cli --sim emulate`: the simulated FC, played on a serial device. */
+export interface EmulateRequest {
+    tty: string
+    endpoint: SimEndpoint
+    description: string
+    log: (message: string) => void
 }
 
 export interface CliEnv {
@@ -77,4 +110,14 @@ export interface CliEnv {
 
     /** Printed by `--version`. */
     version: string
+
+    /** Run `ark32-cli serve` until the process is told to stop. */
+    serve?(request: ServeRequest): Promise<void>
+    /** Run `ark32-cli emulate` until the process is told to stop. */
+    emulate?(request: EmulateRequest): Promise<void>
+    /**
+     * Give back the port a bridge claimed for a command run over `ws://`, rather
+     * than leave the device's other users waiting out the grace period.
+     */
+    releaseBridge?(socketUrl: string): Promise<void>
 }

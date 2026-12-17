@@ -26,7 +26,9 @@ export const COMMANDS = [
     'releases',
     'flash',
     'reset',
-    'px4-setup'
+    'px4-setup',
+    'serve',
+    'emulate'
 ] as const;
 
 export type CommandName = typeof COMMANDS[number];
@@ -38,6 +40,34 @@ export type FcChoice = typeof FC_CHOICES[number];
 export const DEFAULT_BAUD_RATE = 115200;
 /** Default for `--escs`. Four is an ARK FPV. */
 export const DEFAULT_SIM_ESCS = 4;
+/** Default for `serve --listen`: loopback, behind the device's reverse proxy. */
+export const DEFAULT_SERVE_HOST = '127.0.0.1';
+export const DEFAULT_SERVE_PORT = 3006;
+/** Default for `serve --base`: where ARK-OS's nginx mounts it. */
+export const DEFAULT_SERVE_BASE = '/ark32-configurator/';
+/** Default for `serve --release-after`, in seconds. Covers a PX4 reboot and a reconnect. */
+export const DEFAULT_RELEASE_AFTER_S = 60;
+
+/** `serve` and `emulate`'s own flags. */
+export interface ServeArgs {
+    host: string
+    port: number
+    base: string
+    /** `--ui`. Null means the `ui` directory beside the binary, if it has one. */
+    ui: string | null
+    /** `--device`. Required for `serve` without `--sim`. */
+    device: string | null
+    exclude: string[]
+    claim: string | null
+    release: string | null
+    releaseAfterS: number
+    /** `emulate --tty`. */
+    tty: string | null
+    /** `serve --restore-mavlink`. */
+    restoreMavlink: boolean
+    /** `serve --state`. */
+    stateFile: string | null
+}
 
 /**
  * A knob on one simulated ESC, the FC, or the host link.
@@ -103,6 +133,7 @@ export interface ParsedArgs {
     packCells: number | null
     /** Whatever positional arguments followed the command. */
     operands: string[]
+    serve: ServeArgs
 }
 
 export interface ParseFailure {
@@ -140,7 +171,17 @@ const VALUED_FLAGS = new Set([
     '-i', '--in',
     '--hex',
     '--release',
-    '--cells'
+    '--cells',
+    '--listen',
+    '--base',
+    '--ui',
+    '--device',
+    '--exclude',
+    '--claim-cmd',
+    '--release-cmd',
+    '--release-after',
+    '--state',
+    '--tty'
 ]);
 
 /** Which commands accept which command-scoped flags. Anything else is exit 3. */
@@ -156,7 +197,9 @@ const COMMAND_FLAGS: Record<CommandName, readonly string[]> = {
     releases: [],
     flash: ['--esc', '--hex', '--release', '--no-verify', '--allow-mcu-mismatch', '--cells'],
     reset: ['--esc'],
-    'px4-setup': []
+    'px4-setup': [],
+    serve: ['--listen', '--base', '--ui', '--device', '--exclude', '--claim-cmd', '--release-cmd', '--release-after', '--restore-mavlink', '--state'],
+    emulate: ['--tty']
 };
 
 /** Commands that require `--esc`. Every command that takes it requires it. */
@@ -229,9 +272,15 @@ Commands
   reset    --esc all                      leave the bootloader and run the firmware
   px4-setup                               PX4 only: set SYS_USB_AUTO=1 over MAVLink and reboot,
                                           so the USB port answers the configurator
+  serve    --device GLOB                  serve the configurator, bridging browsers to the FC
+                                          on this machine (a companion computer); --sim bridges
+                                          the simulator instead
+  emulate  --tty PATH                     --sim only: play the simulated FC and ESCs on a
+                                          serial device, e.g. one end of a PTY pair
 
 Global flags
-  -p, --port PATH        serial device (/dev/ttyACM0, COM3). Required without --sim
+  -p, --port PATH        serial device (/dev/ttyACM0, COM3), or a bridge served by
+                         'ark32-cli serve' (ws://pi6x.local/ark32-configurator/ws). Required without --sim
       --baud N           port baud rate (default ${DEFAULT_BAUD_RATE})
       --fc CHOICE        auto | ardupilot | betaflight (default auto)
       --json             emit one machine-readable object on stdout
@@ -257,6 +306,24 @@ Command flags
                          ESC or the settings file holds a ramp from earlier ARK
                          firmware, which scaled it by pack voltage
 
+Serve flags
+      --listen HOST:PORT   where to listen (default ${DEFAULT_SERVE_HOST}:${DEFAULT_SERVE_PORT})
+      --base PATH          the URL prefix a reverse proxy forwards (default ${DEFAULT_SERVE_BASE})
+      --ui DIR             the configurator's device build (default: ui/ beside ark32-cli)
+      --device GLOB        the FC's port, resolved at each connect
+                           (/dev/serial/by-id/*ARK*-if00)
+      --exclude GLOB       never open a match; repeatable (bootloader ports: *_BL_*)
+      --claim-cmd CMD      run before opening the port (stop what else uses it)
+      --release-cmd CMD    run when giving the port back
+      --release-after S    keep the claim this long after the last client leaves
+                           (default ${DEFAULT_RELEASE_AFTER_S})
+      --restore-mavlink    before releasing, get the FC talking MAVLink on the port
+                           again, and set a PX4 board's SYS_USB_AUTO back to 2
+      --state FILE         exists while the claim is held; keep it on persistent
+                           storage. Found at start, it means the last run died
+                           holding the port (killed, or a power cut), so the FC is
+                           given back (exit, then --restore-mavlink) before serving
+
 Releases come from github.com/ARK-Electronics/ARK32; override with
 GITHUB_FIRMWARE_OWNER / GITHUB_FIRMWARE_REPO, and set GITHUB_TOKEN (or GH_TOKEN)
 if the anonymous GitHub rate limit bites.
@@ -276,7 +343,9 @@ Examples
   ark32-cli --sim write --esc all -i fixture.bin
   ark32-cli -p /dev/ttyACM0 set --esc all TIMING_ADVANCE=16
   ark32-cli -p /dev/ttyACM0 flash --esc all --release nightly
-  ark32-cli --sim --fault esc3=unresponsive enumerate --json`;
+  ark32-cli --sim --fault esc3=unresponsive enumerate --json
+  ark32-cli -p ws://pi6x.local/ark32-configurator/ws enumerate
+  ark32-cli serve --device '/dev/serial/by-id/*ARK*-if00' --exclude '*_BL_*'`;
 
 function parseInteger (flag: string, raw: string, min: number): number | ParseFailure {
     if (!/^\d+$/.test(raw)) {
@@ -454,6 +523,20 @@ export function parseArgs (argv: readonly string[]): ParseResult {
     let allowMcuMismatch = false;
     let packCells: number | null = null;
     const operands: string[] = [];
+    const serve: ServeArgs = {
+        host: DEFAULT_SERVE_HOST,
+        port: DEFAULT_SERVE_PORT,
+        base: DEFAULT_SERVE_BASE,
+        ui: null,
+        device: null,
+        exclude: [],
+        claim: null,
+        release: null,
+        releaseAfterS: DEFAULT_RELEASE_AFTER_S,
+        tty: null,
+        restoreMavlink: false,
+        stateFile: null
+    };
     const flagsUsed = new Set<string>();
 
     for (let i = 0; i < tokens.length; i += 1) {
@@ -545,6 +628,64 @@ export function parseArgs (argv: readonly string[]): ParseResult {
                 release = value;
                 flagsUsed.add('--release');
                 break;
+            case '--listen': {
+                const listen = /^(.*):(\d+)$/.exec(value);
+                if (!listen || !listen[1]) {
+                    return fail(`--listen takes HOST:PORT, got '${value}'`);
+                }
+                const listenPort = Number(listen[2]);
+                if (listenPort > 65535) {
+                    return fail(`--listen port must be at most 65535, got ${listenPort}`);
+                }
+                serve.host = listen[1].replace(/^\[(.*)\]$/, '$1');
+                serve.port = listenPort;
+                flagsUsed.add('--listen');
+                break;
+            }
+            case '--base':
+                if (!value.startsWith('/')) {
+                    return fail(`--base must start with /, got '${value}'`);
+                }
+                serve.base = value.endsWith('/') ? value : `${value}/`;
+                flagsUsed.add('--base');
+                break;
+            case '--ui':
+                serve.ui = value;
+                flagsUsed.add('--ui');
+                break;
+            case '--device':
+                serve.device = value;
+                flagsUsed.add('--device');
+                break;
+            case '--exclude':
+                serve.exclude.push(value);
+                flagsUsed.add('--exclude');
+                break;
+            case '--claim-cmd':
+                serve.claim = value;
+                flagsUsed.add('--claim-cmd');
+                break;
+            case '--release-cmd':
+                serve.release = value;
+                flagsUsed.add('--release-cmd');
+                break;
+            case '--release-after': {
+                const parsed = parseInteger('--release-after', value, 0);
+                if (typeof parsed !== 'number') {
+                    return parsed;
+                }
+                serve.releaseAfterS = parsed;
+                flagsUsed.add('--release-after');
+                break;
+            }
+            case '--tty':
+                serve.tty = value;
+                flagsUsed.add('--tty');
+                break;
+            case '--state':
+                serve.stateFile = value;
+                flagsUsed.add('--state');
+                break;
             case '--cells': {
                 const parsed = parseInteger('--cells', value, 1);
                 if (typeof parsed !== 'number') {
@@ -579,6 +720,10 @@ export function parseArgs (argv: readonly string[]): ParseResult {
         case '--allow-mcu-mismatch':
             allowMcuMismatch = true;
             flagsUsed.add('--allow-mcu-mismatch');
+            continue;
+        case '--restore-mavlink':
+            serve.restoreMavlink = true;
+            flagsUsed.add('--restore-mavlink');
             continue;
         }
 
@@ -630,6 +775,22 @@ export function parseArgs (argv: readonly string[]): ParseResult {
         return fail('set needs at least one KEY=VALUE');
     }
 
+    if (command === 'serve' && globals.port !== null) {
+        return fail('serve bridges the port named by --device, not -p/--port');
+    }
+    if (command === 'serve' && !globals.sim && serve.device === null) {
+        return fail('serve needs --device: the flight controller\'s port, e.g. \'/dev/serial/by-id/*ARK*-if00\', or --sim');
+    }
+    if (command === 'serve' && globals.sim && serve.device !== null) {
+        return fail('serve --sim bridges the simulator; --device does not apply');
+    }
+    if (command === 'emulate' && !globals.sim) {
+        return fail('emulate plays the simulated FC, so it needs --sim');
+    }
+    if (command === 'emulate' && serve.tty === null) {
+        return fail('emulate needs --tty: the serial device to play the FC on');
+    }
+
     if (operands.length > 0 && command !== 'get' && command !== 'set') {
         return fail(`${command} takes no positional arguments, got '${operands.join(' ')}'`);
     }
@@ -643,7 +804,7 @@ export function parseArgs (argv: readonly string[]): ParseResult {
         if (escsFlagSeen) {
             return fail('--escs only applies to --sim; a real FC reports its own channel count');
         }
-        if (globals.port === null && command !== 'ports' && command !== 'releases') {
+        if (globals.port === null && command !== 'ports' && command !== 'releases' && command !== 'serve') {
             return fail(`${command} needs -p/--port, or --sim to run against the simulator`);
         }
     } else {
@@ -681,6 +842,7 @@ export function parseArgs (argv: readonly string[]): ParseResult {
         verify,
         allowMcuMismatch,
         packCells,
-        operands
+        operands,
+        serve
     };
 }

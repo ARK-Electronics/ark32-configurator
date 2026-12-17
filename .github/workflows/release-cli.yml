@@ -1,9 +1,10 @@
 name: Release ark32-cli
 
-# The five per-target artifacts issue #3 section 6 asks for, plus the npm package.
+# The per-target artifacts issue #3 section 6 asks for, plus the npm package. No macOS
+# build: ARK doesn't ship one, and a Mac user installs the CLI from npm.
 #
 # Deliberately NOT on every push. `ci.yml` smoke-tests `ark32-cli --sim` on every push,
-# which is what catches a broken CLI; building five platforms takes five runners and
+# which is what catches a broken CLI; building every platform takes a runner each and
 # has nothing new to say about a commit that did not touch the CLI. This runs when a
 # release is published, or on demand.
 #
@@ -11,7 +12,7 @@ name: Release ark32-cli
 #
 # **Node SEA cannot cross-compile.** The blob is injected into a copy of the running
 # `node` binary, so each target needs a runner of that OS and architecture. That is
-# why this is a five-way matrix and not one job with a `--target` flag.
+# why this is a matrix and not one job with a `--target` flag.
 #
 # **Each artifact is a directory, not a file.** `serialport` is an N-API addon and
 # no bundler can inline a `.node` binding -- section 6 says so explicitly -- so the
@@ -37,7 +38,7 @@ jobs:
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     strategy:
-      # One red platform must not hide the other four.
+      # One red platform must not hide the others.
       fail-fast: false
       matrix:
         include:
@@ -46,12 +47,6 @@ jobs:
             archive: tar.gz
           - target: linux-arm64
             runner: ubuntu-24.04-arm
-            archive: tar.gz
-          - target: darwin-x64
-            runner: macos-13
-            archive: tar.gz
-          - target: darwin-arm64
-            runner: macos-14
             archive: tar.gz
           - target: win32-x64
             runner: windows-latest
@@ -76,7 +71,7 @@ jobs:
       - name: Build the standalone binary
         run: node scripts/build-cli-binary.mjs --out standalone
 
-      # The whole reason to build five of these is to know they run. A binary that
+      # The whole reason to build these is to know they run. A binary that
       # was produced and never executed is an artifact, not a release.
       - name: Smoke-test it (POSIX)
         if: runner.os != 'Windows'

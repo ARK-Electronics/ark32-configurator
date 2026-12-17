@@ -19,7 +19,7 @@ Node 20.11 or newer. `serialport` is the only runtime dependency and ships
 prebuilt bindings for linux x64/arm64, macOS x64/arm64 and Windows x64, so there is
 no compiler step.
 
-Standalone builds for those five targets are attached to each
+Standalone builds for Linux x64/arm64 and Windows x64 are attached to each
 [release](https://github.com/ARK-Electronics/ark32-configurator/releases) for
 machines with no Node.
 

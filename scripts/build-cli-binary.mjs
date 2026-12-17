@@ -22,7 +22,7 @@
  * `AGENTS.md` forbids `npm install` in this repo, and it does not need one:
  * `@serialport/bindings-cpp` ships prebuilds for *every* target inside its own
  * tarball (`prebuilds/linux-x64`, `darwin-x64+arm64`, `win32-x64`, ...), so the
- * copy Yarn already installed is correct for all five. That also means this script
+ * copy Yarn already installed is correct for every target. That also means this script
  * needs no network and no compiler.
  *
  * ## Why `require` is not enough inside a SEA

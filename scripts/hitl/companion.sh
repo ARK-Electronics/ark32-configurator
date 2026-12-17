@@ -52,7 +52,7 @@ bridge() { curl -sf --max-time 5 "$BASE/ark32-configurator/api/bridge"; }
 # with SYS_USB_AUTO=2), so run px4-setup, which sets SYS_USB_AUTO=1 and reboots it,
 # then retry while it comes back listening for the configurator.
 # Counted in a file: ark runs inside $(...), whose variables die with it.
-px4_setups() { wc -l < "$WORK/px4-setups" 2>/dev/null || echo 0; }
+px4_setups() { if [ -f "$WORK/px4-setups" ]; then wc -l < "$WORK/px4-setups"; else echo 0; fi; }
 ark() {
     local out rc
     out="$("${ARK32[@]}" -p "$BRIDGE" "$@" 2>&1)"; rc=$?

@@ -1,7 +1,7 @@
 name: Release ark32-cli
 
-# The per-target artifacts issue #3 section 6 asks for, plus the npm package. No macOS
-# build: ARK doesn't ship one, and a Mac user installs the CLI from npm.
+# The per-target artifacts issue #3 section 6 asks for. No macOS build and no npm
+# package: ARK ships neither.
 #
 # Deliberately NOT on every push. `ci.yml` smoke-tests `ark32-cli --sim` on every push,
 # which is what catches a broken CLI; building every platform takes a runner each and
@@ -24,11 +24,6 @@ on:
   release:
     types: [published]
   workflow_dispatch:
-    inputs:
-      publish_npm:
-        description: 'Also publish @ark/ark32-cli to npm'
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -179,71 +174,3 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${{ github.event.release.tag_name }}" ark32-configurator-device.tar.gz --clobber
-
-  npm:
-    name: npm
-    runs-on: ubuntu-latest
-    # Only after every binary is known good: if the CLI is broken on a platform,
-    # publishing the same code to npm is the wrong move.
-    needs: binaries
-    if: github.event_name == 'release' || inputs.publish_npm
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          registry-url: https://registry.npmjs.org
-
-      - name: Enable Yarn 4
-        run: corepack enable
-
-      - name: Install
-        run: yarn install --immutable
-
-      # `prepack` in packages/ark32-cli runs scripts/build-cli.mjs, which is also
-      # where the version check lives -- so a manifest that disagrees with
-      # src/version.ts fails here rather than shipping a CLI whose --version lies.
-      - name: Pack
-        run: yarn workspace @ark/ark32-cli pack --out /tmp/ark32-cli.tgz
-
-      # Everything below runs against the *tarball*, not the workspace: the point is
-      # to check the artifact that will be published rather than the tree it came
-      # from. `am32-core`, `am32-node` and `am32-sim` are inlined by esbuild and
-      # declared as devDependencies, so `serialport` has to be the only runtime
-      # dependency -- anything else means a workspace package leaked into the
-      # manifest and `npm i -g` would fail on a version that was never published.
-      - name: Check and run the tarball
-        run: |
-          set -e
-          mkdir -p /tmp/staged
-          tar -xzf /tmp/ark32-cli.tgz -C /tmp/staged --strip-components=1
-          node -e '
-            const manifest = require("/tmp/staged/package.json");
-            const deps = Object.keys(manifest.dependencies ?? {});
-            if (deps.length !== 1 || deps[0] !== "serialport") {
-              throw new Error(`unexpected runtime dependencies: ${deps.join(", ") || "(none)"}`);
-            }
-            // A bin named after the package is written as a bare string, which npm
-            // installs as `ark32-cli`, the package name without its scope.
-            const bin = typeof manifest.bin === "string" ? manifest.bin : manifest.bin?.["ark32-cli"];
-            if (manifest.name !== "@ark/ark32-cli" || bin !== "./dist/ark32-cli.mjs") {
-              throw new Error("the bin entry moved");
-            }
-          '
-          chmod +x /tmp/staged/dist/ark32-cli.mjs
-          cp packages/ark32-cli/fixtures/fixture.bin packages/ark32-cli/fixtures/firmware.hex /tmp/staged/
-          cd /tmp/staged
-          ./dist/ark32-cli.mjs --version
-          ./dist/ark32-cli.mjs --sim enumerate --escs 4
-          ./dist/ark32-cli.mjs --sim write --esc all -i fixture.bin
-          ./dist/ark32-cli.mjs --sim flash --esc 1 --hex firmware.hex
-
-      # `npm publish` rather than `yarn npm publish` so that what is published is
-      # the tarball the step above just ran, not a fresh pack of the workspace.
-      # (AGENTS.md's "never npm install" is about this repo's dependencies; nothing
-      # here installs anything.)
-      - name: Publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish /tmp/ark32-cli.tgz --access public

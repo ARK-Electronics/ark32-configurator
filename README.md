@@ -41,7 +41,7 @@ ark32-cli --sim --fc betaflight --escs 2 -v info      # no hardware needed
 
 The CLI **does** need a build step (`yarn build:cli` / `./install-cli.sh`): `am32-core`, `am32-node` and `am32-sim` are inlined into one file; only the native `serialport` module stays external and is loaded from this checkout's `node_modules`. The web app has no equivalent build for the protocol stack — Nuxt consumes the TypeScript source directly.
 
-Exit codes: 0 success, 1 partial, 2 connect failure, 3 bad arguments. `--json` puts exactly one JSON object on stdout. Release builds produce standalone binaries for Linux and Windows plus an npm package (`@ark/ark32-cli`).
+Exit codes: 0 success, 1 partial, 2 connect failure, 3 bad arguments. `--json` puts exactly one JSON object on stdout. Release builds produce standalone binaries for Linux and Windows.
 
 ## Development
 

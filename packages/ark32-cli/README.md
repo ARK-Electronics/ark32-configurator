@@ -11,17 +11,12 @@ point: a fix in one is a fix in both.
 
 ## Install
 
-```sh
-npm i -g @ark/ark32-cli
-```
+Download the standalone build for your machine from the
+[releases](https://github.com/ARK-Electronics/ark32-configurator/releases): Linux
+x64/arm64 or Windows x64. Keep the executable and its `node_modules/` together.
 
-Node 20.11 or newer. `serialport` is the only runtime dependency and ships
-prebuilt bindings for linux x64/arm64, macOS x64/arm64 and Windows x64, so there is
-no compiler step.
-
-Standalone builds for Linux x64/arm64 and Windows x64 are attached to each
-[release](https://github.com/ARK-Electronics/ark32-configurator/releases) for
-machines with no Node.
+From a checkout, `yarn build:cli` builds `packages/ark32-cli/dist/ark32-cli.mjs`,
+which runs on Node 20.11 or newer.
 
 ## Use
 

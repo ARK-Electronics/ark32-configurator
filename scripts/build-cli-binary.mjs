@@ -171,8 +171,6 @@ everything that does not touch a serial port -- --sim, --help, --version -- and
 loads node_modules/serialport for the commands that do. serialport is a native
 N-API addon, so it cannot be bundled into the executable; see
 packages/am32-node/src/serialport-loader.ts in the source tree.
-
-If you have Node 20 or newer, 'npm i -g @ark/ark32-cli' is the simpler install.
 `);
 
 // ---- 6. say what was produced ---------------------------------------------

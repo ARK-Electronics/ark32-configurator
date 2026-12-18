@@ -68,8 +68,8 @@ function looksLikeTheModule (value: unknown): value is SerialPortModuleLike {
  */
 export const SERIALPORT_MISSING_HINT =
     'ark32-cli needs the native `serialport` module to reach a real flight controller. ' +
-    'Install the CLI from npm (`npm i -g @ark/ark32-cli`), or run against the ' +
-    'simulator with `--sim`, which needs no hardware and no native module.';
+    'Keep the release archive\'s `node_modules/` beside the executable, or run against ' +
+    'the simulator with `--sim`, which needs no hardware and no native module.';
 
 export class SerialPortUnavailableError extends Error {
     constructor (readonly attempts: { specifier: string, error: string }[]) {

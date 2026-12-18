@@ -7,7 +7,7 @@ import { defineConfig } from '@playwright/test';
  * With no E2E_BASE_URL it serves the device build itself, on the simulator, so
  * run `yarn build:cli` and `yarn generate:device` first. Point E2E_BASE_URL at a
  * device (`http://pi6x.local/ark32-configurator/`) for a bench run, and E2E_FRAME_PAGE at the
- * ARK-OS page that frames it (`http://pi6x.local/esc-page`) to go through the
+ * ARK-OS page that frames it (`http://pi6x.local/ark32`) to go through the
  * iframe. Uses the system Chrome, so nothing is downloaded.
  */
 const root = fileURLToPath(new URL('../..', import.meta.url));

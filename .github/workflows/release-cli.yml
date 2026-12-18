@@ -126,7 +126,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${{ github.event.release.tag_name }}" "ark32-cli-${{ matrix.target }}.${{ matrix.archive }}" --clobber
 
-  # What ARK-OS installs for its ESCs page: the bundle, serialport and the device UI,
+  # What ARK-OS installs for its ARK32 page: the bundle, serialport and the device UI,
   # run by ARK-OS's own Node. One archive for every architecture, since serialport
   # carries prebuilds for all of them.
   device:

@@ -142,8 +142,8 @@ fi
 
 if [ "$BROWSER" -eq 1 ]; then
     echo
-    echo "The ESCs page in Chrome, through ARK-OS's iframe"
-    if E2E_BASE_URL="$BASE/ark32-configurator/" E2E_FRAME_PAGE="$BASE/esc-page" E2E_ESCS="$ESCS" yarn test:e2e > "$WORK/e2e.log" 2>&1; then
+    echo "The ARK32 page in Chrome, through ARK-OS's iframe"
+    if E2E_BASE_URL="$BASE/ark32-configurator/" E2E_FRAME_PAGE="$BASE/ark32" E2E_ESCS="$ESCS" yarn test:e2e > "$WORK/e2e.log" 2>&1; then
         pass "$(grep -E '[0-9]+ passed' "$WORK/e2e.log" | tr -s ' ')"
     else
         fail 'browser tests:'

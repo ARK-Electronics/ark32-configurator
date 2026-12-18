@@ -1512,6 +1512,16 @@ export class Am32Session {
             });
         }
 
+        // Sent after a passthrough exit as well, since any MSP after the exit locks the port again.
+        if (this.fcInfo?.quirks.mspLocksPort) {
+            await this.msp.release().catch((error: unknown) => {
+                this.emitter.emit('log', {
+                    level: 'warn',
+                    message: `could not hand the port back to MAVLink: ${describeError(error)}`
+                });
+            });
+        }
+
         this.link.dispose();
         await this.transport.close().catch((error: unknown) => {
             this.emitter.emit('log', {
